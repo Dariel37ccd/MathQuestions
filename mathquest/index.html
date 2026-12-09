@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MathQuestions – Matemáticas con Don Bosco</title>
+  <meta name="description" content="MathQuestions: juego gratuito de matemáticas para niños de 5 a 8 años. Sumas, restas, multiplicaciones y divisiones con objetos, barras y números, guiado por Don Bosco." />
+  <meta name="keywords" content="matemáticas para niños, juego educativo, sumas, restas, multiplicación, división, Don Bosco, método CPA, Ecuador" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#2F9E58" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="MathQuestions – Matemáticas con Don Bosco" />
+  <meta property="og:description" content="Aprende matemáticas jugando: sumas, restas, multiplicaciones y divisiones para niños de 5 a 8 años." />
+  <meta property="og:locale" content="es_EC" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-speaker" viewBox="0 0 24 24">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="opacity:var(--wv,1)"><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></g>
+      <path d="M16 9l6 6M22 9l-6 6" fill="none" stroke="#E2475D" stroke-width="2.4" stroke-linecap="round" style="opacity:var(--xv,0)"/>
+    </symbol>
+    <symbol id="i-music" viewBox="0 0 24 24">
+      <path d="M9 17V5l11-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="6.5" cy="17.5" r="3" fill="currentColor"/><circle cx="17.5" cy="15.5" r="3" fill="currentColor"/>
+      <path d="M3 3l18 18" fill="none" stroke="#E2475D" stroke-width="2.4" stroke-linecap="round" style="opacity:var(--xv,0)"/>
+    </symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24">
+      <path d="M4 4.5h16v11H10l-5 4v-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="opacity:var(--wv,1)"><path d="M8.5 8.5v3M12 7v6M15.5 8.5v3"/></g>
+      <path d="M3 3l18 18" fill="none" stroke="#E2475D" stroke-width="2.4" stroke-linecap="round" style="opacity:var(--xv,0)"/>
+    </symbol>
+  </svg>
+  <noscript><h1>MathQuestions</h1><p>Juego de matemáticas para niños de 5 a 8 años. Necesita JavaScript activado para jugar.</p></noscript>
+  <main id="app">
+    <!-- Las pantallas se muestran/ocultan desde js/app.js -->
+    <section id="screen-splash" class="screen active"></section>
+    <section id="screen-welcome" class="screen"></section>
+    <section id="screen-student" class="screen"></section>
+    <section id="screen-teacher-login" class="screen"></section>
+    <section id="screen-lobby" class="screen"></section>
+    <section id="screen-topic" class="screen"></section>
+    <section id="screen-tutorial" class="screen"></section>
+    <section id="screen-play" class="screen"></section>
+    <section id="screen-result" class="screen"></section>
+    <section id="screen-teacher" class="screen"></section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="exam-cover" class="hidden"><div><h2>Pausa de seguridad</h2><p id="exam-cover-msg"></p><button class="btn btn-primary" id="exam-cover-btn">Volver a la prueba</button></div></div>
+
+  <!-- Ajustes de sonido: el botón está siempre visible, el panel se abre al tocarlo -->
+  <div id="audio-ctl">
+    <div id="audio-panel" role="dialog" aria-label="Ajustes de sonido" hidden>
+      <div class="ap-head"><b>Sonido</b><button type="button" id="a-close" aria-label="Cerrar ajustes">✕</button></div>
+      <div class="ap-row" id="row-voice">
+        <button type="button" class="ico-btn" id="a-voice-ico" aria-label="Voz de Don Bosco: activar o silenciar" title="Voz de Don Bosco"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-voice"/></svg></button>
+        <span class="ap-name">Voz de Don Bosco<small id="a-voice-state"></small></span>
+        <label class="switch"><input id="a-voice" type="checkbox" role="switch" aria-label="Voz de Don Bosco" /><span class="sw-track"><span class="sw-knob"></span></span></label>
+      </div>
+      <div class="ap-row" id="row-music">
+        <button type="button" class="ico-btn" id="a-music-ico" aria-label="Música de fondo: activar o silenciar" title="Música de fondo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-music"/></svg></button>
+        <span class="ap-name">Música de fondo<small id="a-music-state"></small></span>
+        <label class="switch"><input id="a-music-on" type="checkbox" role="switch" aria-label="Música de fondo" /><span class="sw-track"><span class="sw-knob"></span></span></label>
+      </div>
+      <label class="ap-slide" id="row-music-vol"><svg class="ico sm" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-music"/></svg><input id="a-music-vol" type="range" min="0" max="100" value="60" aria-label="Volumen de la música" /></label>
+      <label class="ap-slide" id="row-fx-vol"><svg class="ico sm" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-speaker"/></svg><input id="a-fx-vol" type="range" min="0" max="100" value="80" aria-label="Volumen de voces y efectos" /></label>
+    </div>
+    <button id="audio-open" type="button" aria-label="Abrir ajustes de sonido" aria-expanded="false" aria-controls="audio-panel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-speaker"/></svg></button>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/guion.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/content.js"></script>
+  <script src="js/mascot.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

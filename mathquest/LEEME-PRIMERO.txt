@@ -1,0 +1,18 @@
+PROBAR MATHQUEST EN TU COMPUTADOR (Windows)
+
+Necesitas: Node.js LTS (https://nodejs.org) y PostgreSQL instalado y encendido.
+(pgAdmin NO es necesario: MathQuest crea la base y las tablas solo.)
+
+1. Descomprime esta carpeta (clic derecho > Extraer todo) y haz doble clic en  INICIAR.bat
+2. La primera vez te pregunta:
+   - Servidor, puerto, usuario, base: pulsa Enter (valores por defecto).
+   - La clave de PostgreSQL (la que pusiste al instalarlo; no se ve al escribir).
+   - Tu correo de administrador (Enter si es cuenca.dariel3937@donbosco.edu.ec).
+   - La contrasena de tu cuenta de ADMINISTRADOR: la inventas tu (minimo 12 caracteres) y la repites.
+3. Se abre el navegador en http://localhost:3000/panel.html : entra con tu correo institucional
+   y esa contrasena. Desde "Docentes" agregas los correos de los profesores.
+
+Usa SIEMPRE http://localhost:3000 (NO el puerto 5500 de Live Server).
+Las siguientes veces solo haz doble clic en INICIAR.bat (no vuelve a preguntar nada).
+
+RESPALDOS: doble clic en RESPALDO.bat para guardar una copia de los datos (carpeta 'respaldos'). RESTAURAR.bat la devuelve.
