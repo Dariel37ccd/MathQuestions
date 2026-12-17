@@ -74,35 +74,36 @@ async function register({ email, password, nombres, apellidos }, domain) {
   }
   if (nombres.length > 80 || apellidos.length > 80) throw new AppError(400, 'El nombre o apellido es demasiado largo');
 
-  const existing = await query('SELECT id, estado FROM usuarios WHERE email = $1 AND eliminado_en IS NULL', [email]);
-  // Cuenta ya activa: no se toca nada y la respuesta es IDÉNTICA a la de un registro nuevo,
-  // para que nadie pueda averiguar qué correos existen.
-  if (existing.rows[0]?.estado === 'ACTIVA') return { pending: true };
+  // Un correo = una sola cuenta: si ya existe, se avisa y NO se cambia la contraseña guardada.
+  const existing = await query('SELECT id FROM usuarios WHERE email = $1', [email]);
+  if (existing.rows[0]) await rejectDuplicate(existing.rows[0].id, email);
 
   const { hashPassword } = require('./security');
   const passwordHash = await hashPassword(password);
   await transaction(async client => {
-    let user = existing.rows[0];
-    if (!user) {
-      const result = await client.query(
-        `INSERT INTO usuarios (email, nombres, apellidos, password_hash, estado)
-         VALUES ($1, $2, $3, $4, 'PENDIENTE') RETURNING id, estado`,
-        [email, nombres.trim(), apellidos.trim(), passwordHash]
-      );
-      user = result.rows[0];
-    } else {
-      // Cuenta aún sin verificar: gana el ÚLTIMO registro. Así, si alguien se adelantó escribiendo
-      // el correo de otra persona, la clave que quedará al activar es la de quien recibe el correo.
-      await client.query(
-        'UPDATE usuarios SET password_hash = $2, nombres = $3, apellidos = $4, actualizado_en = NOW() WHERE id = $1',
-        [user.id, passwordHash, nombres.trim(), apellidos.trim()]
-      );
-    }
-    const token = await issueVerification(user.id, client);
+    const result = await client.query(
+      `INSERT INTO usuarios (email, nombres, apellidos, password_hash, estado)
+       VALUES ($1, $2, $3, $4, 'PENDIENTE') ON CONFLICT (email) DO NOTHING RETURNING id`,
+      [email, nombres.trim(), apellidos.trim(), passwordHash]
+    );
+    if (!result.rows[0]) throw new AppError(409, DUPLICATE_MESSAGE, 'CORREO_REPETIDO');
+    const token = await issueVerification(result.rows[0].id, client);
     const mailer = require('./mailer');
     if (mailer.configured) await mailer.sendVerification(email, token);
   });
   return { pending: true };
+}
+
+const DUPLICATE_MESSAGE = '⚠️ Ya existe una cuenta con este correo. Inicia sesión o pide ayuda a tu profesor.';
+
+/** Deja constancia del intento (la ve el administrador en Pendientes) y avisa a quien se registra. */
+async function rejectDuplicate(userId, email) {
+  await query(
+    `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, detalles)
+     VALUES (NULL, 'REGISTRO_DUPLICADO', 'usuario', $1, $2::jsonb)`,
+    [String(userId), JSON.stringify({ email })]
+  );
+  throw new AppError(409, DUPLICATE_MESSAGE, 'CORREO_REPETIDO');
 }
 
 async function verify(token) {

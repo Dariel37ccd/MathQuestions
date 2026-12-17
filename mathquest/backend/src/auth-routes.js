@@ -67,6 +67,7 @@ function router(app) {
     );
     const user = result.rows[0];
     const passwordOk = await verifyPassword(password, user?.password_hash || dummyHash);
+    const lockedMessage = 'Cuenta bloqueada por varios intentos fallidos. Pide a tu profesor o al administrador que la desbloquee.';
     if (!user || !passwordOk) {
       if (user && (!user.bloqueado_hasta || user.bloqueado_hasta <= new Date())) {
         const attempts = user.intentos_fallidos + 1;
@@ -77,7 +78,8 @@ function router(app) {
            WHERE id = $1`,
           [user.id, locked ? 0 : attempts, locked, String(config.lockMinutes)]
         );
-      }
+        if (locked) throw new AppError(401, lockedMessage, 'CUENTA_BLOQUEADA');
+      } else if (user) throw new AppError(401, lockedMessage, 'CUENTA_BLOQUEADA');
       throw new AppError(401, 'Correo o contraseña incorrectos. Inténtalo de nuevo más tarde si superaste los intentos', 'CREDENCIALES');
     }
     // Una clave temporal vencida ya no sirve (se responde igual que una clave incorrecta).
@@ -88,7 +90,7 @@ function router(app) {
       throw new AppError(401, 'Correo o contraseña incorrectos, o la cuenta aún requiere activación', 'CREDENCIALES');
     }
     if (user.bloqueado_hasta && user.bloqueado_hasta > new Date()) {
-      throw new AppError(401, 'Correo o contraseña incorrectos. Inténtalo de nuevo más tarde si superaste los intentos', 'CREDENCIALES');
+      throw new AppError(401, lockedMessage, 'CUENTA_BLOQUEADA');
     }
     // Docentes y administradores necesitan >= 12 caracteres. Si su clave quedó de antes (p. ej. la
     // crearon como estudiantes) y es más corta, se les obliga a cambiarla ahora.

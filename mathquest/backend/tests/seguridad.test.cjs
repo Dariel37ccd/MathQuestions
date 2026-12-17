@@ -196,13 +196,13 @@ test('5. Quitar un correo de la lista corta el acceso de docente DE INMEDIATO', 
   await admin.post('/api/admin/correos-autorizados', { email: mail.doc2, rol: 'DOCENTE' });
 });
 
-test('6. Registro: misma respuesta exista o no el correo; el estudiante queda PENDIENTE hasta activarse', async () => {
+test('6. Registro: avisa si el correo ya existe; el estudiante queda PENDIENTE hasta activarse', async () => {
   const a = new Client(); const b = new Client();
   const nuevo = 'nuevo.alumno55@donbosco.edu.ec';
   const r1 = await a.post('/api/auth/registro', { email: nuevo, password: '2468', nombres: 'Ana', apellidos: 'Nuevo' });
   const r2 = await b.post('/api/auth/registro', { email: mail.est, password: '2468', nombres: 'Ana', apellidos: 'Nuevo' });
-  assert.equal(r1.status, 202); assert.equal(r2.status, 202);
-  assert.deepEqual(r1.data, r2.data, 'la respuesta no debe revelar si el correo ya existía');
+  assert.equal(r1.status, 202); assert.equal(r2.status, 409);
+  assert.equal(r2.data.code, 'CORREO_REPETIDO');
   // no puede entrar hasta que se active
   assert.equal((await new Client().login(nuevo, '2468')).status, 401);
   // dominio ajeno

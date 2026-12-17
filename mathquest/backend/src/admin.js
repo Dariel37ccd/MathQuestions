@@ -1,7 +1,7 @@
 const { query, transaction } = require('./db');
 const { AppError, asyncHandler, required } = require('./http');
 const { requireMinRole, audit } = require('./middleware');
-const { verifyPassword } = require('./security');
+const { verifyPassword, hashPassword, passwordProblem } = require('./security');
 const { validInstitutionalEmail } = require('./auth-service');
 const config = require('./config');
 
@@ -24,6 +24,50 @@ async function otherActiveAdmins(client, excludeId) {
 }
 
 function router(app) {
+  // El administrador crea la cuenta completa: queda activa al instante.
+  app.post('/api/admin/cuentas', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
+    const email = required(req.body?.email, 'Correo', 254).toLowerCase();
+    const nombres = required(req.body?.nombres, 'Nombres', 80);
+    const apellidos = required(req.body?.apellidos, 'Apellidos', 80);
+    const role = 'DOCENTE'; // por aquí solo se crean profesores; los estudiantes se registran en el juego
+    if (!validInstitutionalEmail(email, config.domain)) throw new AppError(400, 'Correo institucional no válido');
+    const problem = passwordProblem(req.body?.clave, true);
+    if (problem) throw new AppError(400, problem);
+    const hash = await hashPassword(req.body.clave);
+    await transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mathquest:allowlist', 0))");
+      const allowed = await client.query('SELECT rol FROM correos_autorizados WHERE email = $1 AND activo', [email]);
+      if (allowed.rows[0] && allowed.rows[0].rol !== role) {
+        throw new AppError(409, `Ese correo ya está autorizado como ${allowed.rows[0].rol}. Elige ese rol.`);
+      }
+      const user = await client.query(
+        `INSERT INTO usuarios (email, nombres, apellidos, password_hash, estado, verificado_en)
+         VALUES ($1, $2, $3, $4, 'ACTIVA', NOW()) ON CONFLICT (email) DO NOTHING RETURNING id`,
+        [email, nombres, apellidos, hash]
+      );
+      if (!user.rows[0]) throw new AppError(409, '⚠️ Ya existe una cuenta con ese correo');
+      await client.query(
+        `INSERT INTO correos_autorizados (email, rol, activo, creado_por) VALUES ($1, $2, TRUE, $3)
+         ON CONFLICT (email) DO UPDATE SET rol = $2, activo = TRUE, actualizado_en = NOW()`,
+        [email, role, req.user.id]
+      );
+      await audit(client, req.user.id, 'CREAR_CUENTA', 'usuario', user.rows[0].id, { email, rol: role });
+    });
+    res.status(201).json({ ok: true });
+  }));
+
+  // Aprueba de una vez a los ESTUDIANTES pendientes (docentes y administradores van uno por uno).
+  app.post('/api/admin/pendientes/aprobar-estudiantes', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
+    const result = await query(
+      `UPDATE usuarios u SET estado = 'ACTIVA', verificado_en = NOW(), actualizado_en = NOW()
+       WHERE u.estado = 'PENDIENTE' AND u.eliminado_en IS NULL
+         AND NOT EXISTS (SELECT 1 FROM correos_autorizados ca WHERE ca.email = u.email AND ca.activo AND ca.rol <> 'ESTUDIANTE')
+       RETURNING u.id`
+    );
+    await audit(null, req.user.id, 'APROBAR_TODOS_ESTUDIANTES', 'usuario', null, { total: result.rowCount });
+    res.json({ total: result.rowCount });
+  }));
+
   app.get('/api/admin/resumen', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
     const result = await query(
       `SELECT

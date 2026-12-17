@@ -66,7 +66,7 @@ function topbar(nav, active) {
     : `<span class="who-chip"><span class="avatar">${S.guest ? '🎈' : '🧒'}</span>${esc(S.guest ? 'Invitado' : S.user.nombre)}</span>`;
   return `<header class="topbar">${BRAND}
     <nav class="nav" aria-label="Secciones">${nav.map(n => `<button class="nav-btn ${n.id === active ? 'active' : ''}" data-nav="${n.id}">${n.label}</button>`).join('')}</nav>
-    <div class="who">${who}<button class="btn btn-ghost btn-sm" data-act="logout">Salir</button></div></header>`;
+    <div class="who">${who}${S.user && !S.guest ? '<button class="btn btn-ghost btn-sm" data-act="password">🔑 Cambiar contraseña</button>' : ''}<button class="btn btn-ghost btn-sm" data-act="logout">Salir</button></div></header>`;
 }
 
 /* ---------- Voz de Don Bosco ---------- */
@@ -176,6 +176,7 @@ function bioChip(host, { tapOpens = true, mascot = null } = {}) {
 
 function bindChrome(root) {
   $$('[data-act="home"]', root).forEach(b => b.addEventListener('click', goHome));
+  $$('[data-act="password"]', root).forEach(b => b.addEventListener('click', () => studentPasswordChange(() => {}, false)));
   $$('[data-act="logout"]', root).forEach(b => b.addEventListener('click', logout));
   bindSay(root);
 }
@@ -398,11 +399,12 @@ function renderStudentLogin() {
   speak('rol_estudiante');
 }
 
-function studentPasswordChange(done) {
-  const m = modal(`<div class="modal-icon">🔑</div><h2>Cambia tu contraseña</h2><p>Tu cuenta tiene una clave temporal. Debes cambiarla antes de jugar.</p>
+function studentPasswordChange(done, forced = true) {
+  const m = modal(`<div class="modal-icon">🔑</div><h2>Cambia tu contraseña</h2><p>${forced ? 'Tu cuenta tiene una clave temporal. Debes cambiarla antes de jugar.' : 'Escribe tu clave actual y la nueva.'}</p>
     <label>Clave temporal o actual<input id="sp-actual" type="password" autocomplete="current-password"></label>
     <div class="row2"><label>Nueva clave<input id="sp-nueva" type="password" minlength="4" autocomplete="new-password"></label><label>Repetir clave<input id="sp-repetir" type="password" minlength="4" autocomplete="new-password"></label></div>
-    <p class="form-error" id="sp-error" role="alert"></p><div class="modal-actions"><button class="btn btn-primary" id="sp-go">Guardar y entrar</button></div>`, { dismiss: false });
+    <p class="form-error" id="sp-error" role="alert"></p><div class="modal-actions">${forced ? '' : '<button class="btn btn-ghost" id="sp-cancel">Cancelar</button>'}<button class="btn btn-primary" id="sp-go">${forced ? 'Guardar y entrar' : 'Guardar'}</button></div>`, { dismiss: !forced });
+  if (!forced) $('#sp-cancel').addEventListener('click', () => m.close());
   $('#sp-go').addEventListener('click', async () => {
     const actual = $('#sp-actual').value, nueva = $('#sp-nueva').value, confirmar = $('#sp-repetir').value;
     const r = await Store.changePassword({ actual, nueva, confirmar });

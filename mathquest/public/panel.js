@@ -121,7 +121,7 @@
     if (state.user.role === 'ADMINISTRADOR') items.unshift(
       ['resumen', 'Resumen'], ['docentes', 'Docentes'], ['administradores', 'Administradores'],
       ['estudiantes', 'Todos los estudiantes'], ['admin-cursos', 'Todos los cursos'],
-      ['pendientes', 'Pendientes'], ['auditoria', 'Auditoría']
+      ['pendientes', 'Pendientes'], ['crear-cuenta', 'Crear profesor'], ['auditoria', 'Auditoría']
     );
     return items;
   }
@@ -155,7 +155,7 @@
         cursos: renderCourses, evaluaciones: renderEvaluations, notas: renderGrades, reportes: renderReports,
         banco: renderBank, soporte: renderSupport, notificaciones: renderNotifications, resumen: renderSummary,
         docentes: renderTeachers, administradores: renderTeachers, estudiantes: renderAllStudents,
-        'admin-cursos': renderAdminCourses, pendientes: renderPending, auditoria: renderAudit
+        'admin-cursos': renderAdminCourses, pendientes: renderPending, 'crear-cuenta': renderCreateAccount, auditoria: renderAudit
       };
       await views[state.view]();
     } catch (error) { main.innerHTML = `<div class="error">${esc(error.message)}</div>`; }
@@ -535,8 +535,28 @@
   async function renderPending() {
     const data = await api('/api/admin/pendientes');
     state.pending = data.users;
-    $('#panel-main').innerHTML = pageHead('Cuentas pendientes', 'Activa manualmente cuando el correo no esté configurado o el enlace haya fallado.') + `<div class="table-wrap"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Fecha</th><th></th></tr></thead><tbody>${data.users.map(user => `<tr><td>${esc(user.email)}</td><td>${esc(user.nombres)} ${esc(user.apellidos)}</td><td>${esc(user.rol)}</td><td>${fmt(user.creado_en)}</td><td><button class="btn primary small" data-activate="${esc(user.id)}">Activar cuenta</button></td></tr>`).join('')}</tbody></table></div>`;
+    $('#panel-main').innerHTML = pageHead('Cuentas pendientes', 'Activa manualmente cuando el correo no esté configurado o el enlace haya fallado.', '<button class="btn primary" id="approve-all">✅ Aprobar todos los estudiantes</button>') +
+      (data.alerts.length ? `<div class="notice"><b>⚠️ Intentos de registro con un correo que ya existe (últimos 7 días):</b><br>${data.alerts.map(a => `${esc(a.email)}: ${a.veces} vez/veces, última ${fmt(a.ultima)}`).join('<br>')}</div>` : '') + `<div class="table-wrap"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Fecha</th><th></th></tr></thead><tbody>${data.users.map(user => `<tr><td>${esc(user.email)}</td><td>${esc(user.nombres)} ${esc(user.apellidos)}</td><td>${esc(user.rol)}</td><td>${fmt(user.creado_en)}</td><td><button class="btn primary small" data-activate="${esc(user.id)}">Activar cuenta</button></td></tr>`).join('')}</tbody></table></div>`;
+    $('#approve-all').addEventListener('click', async () => {
+      if (!confirm('¿Aprobar a TODOS los estudiantes pendientes?')) return;
+      try { const r = await api('/api/admin/pendientes/aprobar-estudiantes', { method: 'POST', body: {} }); toast(`Estudiantes aprobados: ${r.total}`); renderPending(); }
+      catch (error) { toast(error.message); }
+    });
     $$('[data-activate]').forEach(button => button.addEventListener('click', async () => { await api(`/api/admin/estudiantes/${button.dataset.activate}/activar`, { method: 'POST', body: {} }); toast('Cuenta activada'); renderPending(); }));
+  }
+
+  async function renderCreateAccount() {
+    $('#panel-main').innerHTML = pageHead('Crear profesor', 'La cuenta queda activa al instante. Entrega la contraseña en persona.') +
+      `<div class="card"><form id="create-account-form" autocomplete="off"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><div class="row"><label>Nombres<input name="nombres" maxlength="80" required></label><label>Apellidos<input name="apellidos" maxlength="80" required></label></div><label>Contraseña que usará (mínimo 12 caracteres)<input name="clave" type="text" minlength="12" required autocomplete="off"></label><p class="error" id="create-account-error" role="alert"></p><button class="btn primary">Crear profesor</button></form></div>`;
+    const form = $('#create-account-form');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      $('#create-account-error').textContent = '';
+      try {
+        await api('/api/admin/cuentas', { method: 'POST', body: Object.fromEntries(new FormData(form).entries()) });
+        toast('Cuenta creada y activa'); form.reset();
+      } catch (error) { $('#create-account-error').textContent = error.message; }
+    });
   }
 
   async function renderAudit() {

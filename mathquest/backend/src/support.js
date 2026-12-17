@@ -134,7 +134,12 @@ function supportRouter(app) {
        WHERE u.eliminado_en IS NULL AND (u.estado = 'PENDIENTE' OR u.verificado_en IS NULL)
        ORDER BY u.creado_en LIMIT 300`
     );
-    res.json({ users: rows.rows });
+    const alerts = await query(
+      `SELECT detalles->>'email' AS email, COUNT(*)::int AS veces, MAX(creado_en) AS ultima
+       FROM auditoria WHERE accion = 'REGISTRO_DUPLICADO' AND creado_en > NOW() - INTERVAL '7 days'
+       GROUP BY 1 ORDER BY 3 DESC LIMIT 50`
+    );
+    res.json({ users: rows.rows, alerts: alerts.rows });
   }));
 
   app.post('/api/admin/estudiantes/:id/activar', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
