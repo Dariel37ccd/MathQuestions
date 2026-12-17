@@ -121,7 +121,7 @@
     if (state.user.role === 'ADMINISTRADOR') items.unshift(
       ['resumen', 'Resumen'], ['docentes', 'Docentes'], ['administradores', 'Administradores'],
       ['estudiantes', 'Todos los estudiantes'], ['admin-cursos', 'Todos los cursos'],
-      ['pendientes', 'Pendientes'], ['crear-cuenta', 'Crear profesor'], ['auditoria', 'Auditoría']
+      ['pendientes', 'Pendientes'], ['auditoria', 'Auditoría']
     );
     return items;
   }
@@ -155,7 +155,7 @@
         cursos: renderCourses, evaluaciones: renderEvaluations, notas: renderGrades, reportes: renderReports,
         banco: renderBank, soporte: renderSupport, notificaciones: renderNotifications, resumen: renderSummary,
         docentes: renderTeachers, administradores: renderTeachers, estudiantes: renderAllStudents,
-        'admin-cursos': renderAdminCourses, pendientes: renderPending, 'crear-cuenta': renderCreateAccount, auditoria: renderAudit
+        'admin-cursos': renderAdminCourses, pendientes: renderPending, auditoria: renderAudit
       };
       await views[state.view]();
     } catch (error) { main.innerHTML = `<div class="error">${esc(error.message)}</div>`; }
@@ -489,7 +489,8 @@
     state.allowlist = data.entries;
     const role = state.view === 'administradores' ? 'ADMINISTRADOR' : 'DOCENTE';
     const entries = state.allowlist.filter(entry => entry.rol === role);
-    $('#panel-main').innerHTML = pageHead(role === 'ADMINISTRADOR' ? 'Administradores' : 'Docentes autorizados', 'Los roles se recalculan en el servidor en cada petición.') + `<div class="grid two"><div class="card"><h2>Agregar correo</h2><form id="allowlist-form"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><label>Rol<select name="rol"><option value="DOCENTE" ${role === 'DOCENTE' ? 'selected' : ''}>Docente</option><option value="ADMINISTRADOR" ${role === 'ADMINISTRADOR' ? 'selected' : ''}>Administrador</option></select></label><label id="admin-password-wrap" class="${role === 'ADMINISTRADOR' ? '' : 'hidden'}">Tu contraseña de administrador<input name="password" type="password" autocomplete="current-password"></label><p class="error" id="allowlist-error"></p><button class="btn primary">Agregar autorización</button></form></div><div class="card"><h2>Reglas</h2><p>La cuenta debe verificarse por correo antes de activarse.</p><p>No se puede retirar al último administrador activo.</p><p>Agregar o quitar administradores exige tu contraseña y queda auditado.</p></div></div><div class="table-wrap"><table><thead><tr><th>Correo</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${entries.map(entry => `<tr><td>${esc(entry.email)}<br><small>${esc([entry.nombres, entry.apellidos].filter(Boolean).join(' ') || 'Cuenta aún no registrada')}</small></td><td>${esc(entry.rol)}</td><td><span class="badge ${entry.estado === 'ACTIVO' ? 'green' : entry.estado === 'PENDIENTE' ? 'amber' : 'red'}">${esc(entry.estado)}</span></td><td>${entry.activo ? `<button class="btn danger small" data-remove-allow="${esc(entry.id)}">Retirar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#panel-main').innerHTML = pageHead(role === 'ADMINISTRADOR' ? 'Administradores' : 'Docentes autorizados', 'Los roles se recalculan en el servidor en cada petición.') + `<div class="grid two"><div class="card"><h2>Agregar correo</h2><form id="allowlist-form"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><label>Rol<select name="rol"><option value="DOCENTE" ${role === 'DOCENTE' ? 'selected' : ''}>Docente</option><option value="ADMINISTRADOR" ${role === 'ADMINISTRADOR' ? 'selected' : ''}>Administrador</option></select></label><label id="admin-password-wrap" class="${role === 'ADMINISTRADOR' ? '' : 'hidden'}">Tu contraseña de administrador<input name="password" type="password" autocomplete="current-password"></label><p class="error" id="allowlist-error"></p><button class="btn primary">Agregar autorización</button></form></div><div class="card"><h2>Reglas</h2><p>Las cuentas creadas aquí quedan activas; las demás se aprueban en Pendientes.</p><p>No se puede retirar al último administrador activo.</p><p>Agregar o quitar administradores exige tu contraseña y queda auditado.</p></div></div><div class="table-wrap"><table><thead><tr><th>Correo</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${entries.map(entry => `<tr><td>${esc(entry.email)}<br><small>${esc([entry.nombres, entry.apellidos].filter(Boolean).join(' ') || 'Cuenta aún no registrada')}</small></td><td>${esc(entry.rol)}</td><td><span class="badge ${entry.estado === 'ACTIVO' ? 'green' : entry.estado === 'PENDIENTE' ? 'amber' : 'red'}">${esc(entry.estado)}</span></td><td>${entry.activo ? `<button class="btn danger small" data-remove-allow="${esc(entry.id)}">Retirar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    if (role === 'DOCENTE') addCreateTeacherForm();
     $('#allowlist-form').addEventListener('submit', async event => {
       event.preventDefault();
       const body = Object.fromEntries(new FormData(event.target).entries());
@@ -498,6 +499,26 @@
     });
     $('select[name=rol]').addEventListener('change', event => { $('#admin-password-wrap').classList.toggle('hidden', event.target.value !== 'ADMINISTRADOR'); });
     $$('[data-remove-allow]').forEach(button => button.addEventListener('click', () => removeAllowlistModal(button.dataset.removeAllow)));
+  }
+
+  /* En Docentes, el formulario principal crea la cuenta completa. El de "solo autorizar"
+     queda plegado, para profesores que ya tienen cuenta. */
+  function addCreateTeacherForm() {
+    const old = $('#allowlist-form'), card = old.parentElement;
+    card.querySelector('h2').textContent = 'Crear profesor';
+    const more = document.createElement('details');
+    more.innerHTML = '<summary class="small muted">¿Ya tiene cuenta? Solo darle permiso</summary>';
+    more.style.marginTop = '16px';
+    old.before(more); more.appendChild(old);
+    more.insertAdjacentHTML('beforebegin', `<form id="create-teacher-form" autocomplete="off"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><div class="row"><label>Nombres<input name="nombres" maxlength="80" required></label><label>Apellidos<input name="apellidos" maxlength="80" required></label></div><label>Contraseña que usará (mínimo 12 caracteres)<input name="clave" type="text" minlength="12" required autocomplete="off"></label><p class="error" id="create-teacher-error" role="alert"></p><button class="btn primary">Crear profesor</button></form>`);
+    $('#create-teacher-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      $('#create-teacher-error').textContent = '';
+      try {
+        await api('/api/admin/cuentas', { method: 'POST', body: Object.fromEntries(new FormData(event.target).entries()) });
+        toast('Profesor creado y activo'); renderTeachers();
+      } catch (error) { $('#create-teacher-error').textContent = error.message; }
+    });
   }
 
   function removeAllowlistModal(id) {
@@ -543,20 +564,6 @@
       catch (error) { toast(error.message); }
     });
     $$('[data-activate]').forEach(button => button.addEventListener('click', async () => { await api(`/api/admin/estudiantes/${button.dataset.activate}/activar`, { method: 'POST', body: {} }); toast('Cuenta activada'); renderPending(); }));
-  }
-
-  async function renderCreateAccount() {
-    $('#panel-main').innerHTML = pageHead('Crear profesor', 'La cuenta queda activa al instante. Entrega la contraseña en persona.') +
-      `<div class="card"><form id="create-account-form" autocomplete="off"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><div class="row"><label>Nombres<input name="nombres" maxlength="80" required></label><label>Apellidos<input name="apellidos" maxlength="80" required></label></div><label>Contraseña que usará (mínimo 12 caracteres)<input name="clave" type="text" minlength="12" required autocomplete="off"></label><p class="error" id="create-account-error" role="alert"></p><button class="btn primary">Crear profesor</button></form></div>`;
-    const form = $('#create-account-form');
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      $('#create-account-error').textContent = '';
-      try {
-        await api('/api/admin/cuentas', { method: 'POST', body: Object.fromEntries(new FormData(form).entries()) });
-        toast('Cuenta creada y activa'); form.reset();
-      } catch (error) { $('#create-account-error').textContent = error.message; }
-    });
   }
 
   async function renderAudit() {
