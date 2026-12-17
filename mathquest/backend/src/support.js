@@ -41,7 +41,9 @@ function supportRouter(app) {
     }
     const rows = await query(
       `SELECT DISTINCT u.id, u.email, u.nombres, u.apellidos, u.estado, u.ultimo_acceso,
-              u.bloqueado_hasta, u.debe_cambiar_clave,
+              u.bloqueado_hasta, u.debe_cambiar_clave, u.ultima_actividad,
+              (u.ultima_actividad > NOW() - INTERVAL '2 minutes' AND EXISTS (SELECT 1 FROM sesiones s
+                WHERE s.usuario_id = u.id AND s.revocada_en IS NULL AND s.expira_en > NOW())) AS en_linea,
               STRING_AGG(DISTINCT c.nombre, ', ') AS cursos
        FROM usuarios u
        JOIN matriculas m ON m.estudiante_id = u.id AND m.estado = 'ACTIVA'
@@ -107,12 +109,31 @@ function supportRouter(app) {
     }));
   }
 
+  for (const [accion, estado] of [['suspender', 'BLOQUEADA'], ['reactivar', 'ACTIVA']]) {
+    app.post(`/api/admin/estudiantes/:id/${accion}`, requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
+      const student = await assertStudentSupport(req.params.id, req.user);
+      if (student.rol !== 'ESTUDIANTE') throw new AppError(403, 'Solo se pueden suspender cuentas de estudiantes');
+      await transaction(async client => {
+        await client.query(
+          `UPDATE usuarios SET estado = $2, verificado_en = COALESCE(verificado_en, NOW()),
+             intentos_fallidos = 0, bloqueado_hasta = NULL, actualizado_en = NOW() WHERE id = $1`,
+          [student.id, estado]
+        );
+        if (estado === 'BLOQUEADA') await client.query('UPDATE sesiones SET revocada_en = NOW() WHERE usuario_id = $1', [student.id]);
+        await audit(client, req.user.id, `${accion.toUpperCase()}_CUENTA`, 'usuario', student.id, {});
+      });
+      res.json({ ok: true });
+    }));
+  }
+
   app.get('/api/admin/estudiantes', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
     const search = optionalText(req.query.q, 'Búsqueda', 120);
     const courseId = req.query.cursoId || null;
     const rows = await query(
       `SELECT u.id, u.email, u.nombres, u.apellidos, u.estado, u.verificado_en,
-              u.ultimo_acceso, u.bloqueado_hasta, u.debe_cambiar_clave,
+              u.ultimo_acceso, u.bloqueado_hasta, u.debe_cambiar_clave, u.ultima_actividad,
+              (u.ultima_actividad > NOW() - INTERVAL '2 minutes' AND EXISTS (SELECT 1 FROM sesiones s
+                WHERE s.usuario_id = u.id AND s.revocada_en IS NULL AND s.expira_en > NOW())) AS en_linea,
               STRING_AGG(DISTINCT c.nombre, ', ') AS cursos
        FROM usuarios u LEFT JOIN matriculas m ON m.estudiante_id = u.id AND m.estado = 'ACTIVA'
        LEFT JOIN cursos c ON c.id = m.curso_id AND c.eliminado_en IS NULL
@@ -134,12 +155,7 @@ function supportRouter(app) {
        WHERE u.eliminado_en IS NULL AND (u.estado = 'PENDIENTE' OR u.verificado_en IS NULL)
        ORDER BY u.creado_en LIMIT 300`
     );
-    const alerts = await query(
-      `SELECT detalles->>'email' AS email, COUNT(*)::int AS veces, MAX(creado_en) AS ultima
-       FROM auditoria WHERE accion = 'REGISTRO_DUPLICADO' AND creado_en > NOW() - INTERVAL '7 days'
-       GROUP BY 1 ORDER BY 3 DESC LIMIT 50`
-    );
-    res.json({ users: rows.rows, alerts: alerts.rows });
+res.json({ users: rows.rows });
   }));
 
   app.post('/api/admin/estudiantes/:id/activar', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {

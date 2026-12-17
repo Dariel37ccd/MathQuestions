@@ -230,6 +230,41 @@ function router(app) {
     res.json({ students: result.rows });
   }));
 
+  // El docente del curso busca un estudiante (por correo o nombre) y lo matricula él mismo.
+  const SOLO_ESTUDIANTES = `u.estado = 'ACTIVA' AND u.eliminado_en IS NULL
+    AND NOT EXISTS (SELECT 1 FROM correos_autorizados ca WHERE ca.email = u.email AND ca.activo AND ca.rol <> 'ESTUDIANTE')`;
+
+  app.get('/api/cursos/:id/buscar', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
+    const course = await assertCourseAccess(req.params.id, req.user);
+    const search = optionalText(req.query.q, 'Búsqueda', 120).trim();
+    if (search.length < 3) throw new AppError(400, 'Escribe al menos 3 letras del correo, nombre o apellido');
+    const result = await query(
+      `SELECT u.id, u.email, u.nombres, u.apellidos FROM usuarios u
+       WHERE ${SOLO_ESTUDIANTES}
+         AND POSITION(LOWER($2) IN LOWER(u.email || ' ' || u.nombres || ' ' || u.apellidos || ' ' || u.nombres)) > 0
+         AND NOT EXISTS (SELECT 1 FROM matriculas m WHERE m.curso_id = $1 AND m.estudiante_id = u.id AND m.estado = 'ACTIVA')
+       ORDER BY u.apellidos, u.nombres LIMIT 20`,
+      [course.id, search]
+    );
+    res.json({ students: result.rows });
+  }));
+
+  app.post('/api/cursos/:id/matricular', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
+    const course = await assertCourseAccess(req.params.id, req.user);
+    const studentId = required(req.body?.estudianteId, 'Estudiante', 40);
+    const found = await query(`SELECT u.id FROM usuarios u WHERE u.id = $1 AND ${SOLO_ESTUDIANTES}`, [studentId]);
+    if (!found.rows[0]) throw new AppError(404, 'Estudiante no encontrado');
+    await query(
+      `INSERT INTO matriculas (curso_id, estudiante_id, estado, respondido_en, respondido_por)
+       VALUES ($1, $2, 'ACTIVA', NOW(), $3)
+       ON CONFLICT (curso_id, estudiante_id) DO UPDATE
+         SET estado = 'ACTIVA', respondido_en = NOW(), respondido_por = $3, actualizado_en = NOW()`,
+      [course.id, studentId, req.user.id]
+    );
+    await audit(null, req.user.id, 'MATRICULA_POR_DOCENTE', 'curso', course.id, { estudiante: studentId });
+    res.json({ ok: true });
+  }));
+
   app.post('/api/cursos/:id/matriculas/:matriculaId', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
     const course = await assertCourseAccess(req.params.id, req.user);
     const action = req.body?.accion;

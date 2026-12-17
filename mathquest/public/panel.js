@@ -80,7 +80,7 @@
         ${state.authMode === 'registro' ? `<div class="row"><label>Nombres<input name="nombres" maxlength="80" autocomplete="given-name" required></label><label>Apellidos<input name="apellidos" maxlength="80" autocomplete="family-name" required></label></div>` : ''}
         <label>Correo institucional<input name="email" type="email" autocomplete="username" placeholder="apellido.nombre@donbosco.edu.ec" required></label>
         <label>Contraseña<input name="password" type="password" autocomplete="${state.authMode === 'login' ? 'current-password' : 'new-password'}" minlength="4" required></label>
-        ${state.authMode === 'registro' ? '<p class="small muted">Docentes y administradores: mínimo 12 caracteres. Estudiantes: mínimo 4. Debes activar la cuenta por correo.</p>' : ''}
+        ${state.authMode === 'registro' ? '<p class="small muted">Docentes y administradores: mínimo 12 caracteres. Estudiantes: mínimo 4. Docentes: un administrador debe aprobar la cuenta.</p>' : ''}
         <p class="error" id="auth-error" role="alert"></p>
         <button class="btn primary" style="width:100%" type="submit">${state.authMode === 'login' ? 'Entrar al panel' : 'Registrarme'}</button>
       </form>
@@ -222,8 +222,22 @@
 
   async function courseStudentsModal(id) {
     const data = await api(`/api/cursos/${id}/estudiantes`);
-    const root = openModal(`${modalHead('Estudiantes del curso')}<div class="toolbar"><label>Matrícula masiva (CSV con columna email)<input type="file" id="csv-file" accept=".csv,text/csv"></label><button class="btn ghost" id="csv-upload">Subir CSV</button></div><p class="small muted">Solo se matriculan correos que ya tengan una cuenta activa.</p><div class="table-wrap"><table><thead><tr><th>Estudiante</th><th>Estado</th><th>Promedio</th><th>Acciones</th></tr></thead><tbody>${data.students.length ? data.students.map(student => `<tr><td>${esc(student.apellidos)}, ${esc(student.nombres)}<br><small>${esc(student.email)}</small></td><td><span class="badge ${student.estado_matricula === 'ACTIVA' ? 'green' : student.estado_matricula === 'PENDIENTE' ? 'amber' : 'red'}">${esc(student.estado_matricula)}</span></td><td>${student.promedio == null ? '—' : esc(student.promedio) + '%'}</td><td><div class="actions">${student.estado_matricula === 'PENDIENTE' ? `<button class="btn primary small" data-approve="${esc(student.matricula_id)}">Aprobar</button><button class="btn ghost small" data-reject="${esc(student.matricula_id)}">Rechazar</button>` : ''}${student.estado_matricula === 'ACTIVA' ? `<button class="btn warn small" data-expel="${esc(student.matricula_id)}">Expulsar</button><button class="btn ghost small" data-unlock="${esc(student.id)}">Desbloquear</button><button class="btn ghost small" data-reset="${esc(student.id)}">Restablecer clave</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="4" class="empty">No hay solicitudes ni estudiantes.</td></tr>'}</tbody></table></div>`, true);
+    const root = openModal(`${modalHead('Estudiantes del curso')}<form id="enroll-search" class="toolbar"><label class="grow">Buscar estudiante para matricular<input name="q" minlength="3" required placeholder="Correo, nombre o apellido"></label><button class="btn primary">Buscar</button></form><div id="enroll-results"></div><div class="toolbar"><label>Matrícula masiva (CSV con columna email)<input type="file" id="csv-file" accept=".csv,text/csv"></label><button class="btn ghost" id="csv-upload">Subir CSV</button></div><p class="small muted">Solo se matriculan correos que ya tengan una cuenta activa.</p><div class="table-wrap"><table><thead><tr><th>Estudiante</th><th>Estado</th><th>Promedio</th><th>Acciones</th></tr></thead><tbody>${data.students.length ? data.students.map(student => `<tr><td>${esc(student.apellidos)}, ${esc(student.nombres)}<br><small>${esc(student.email)}</small></td><td><span class="badge ${student.estado_matricula === 'ACTIVA' ? 'green' : student.estado_matricula === 'PENDIENTE' ? 'amber' : 'red'}">${esc(student.estado_matricula)}</span></td><td>${student.promedio == null ? '—' : esc(student.promedio) + '%'}</td><td><div class="actions">${student.estado_matricula === 'PENDIENTE' ? `<button class="btn primary small" data-approve="${esc(student.matricula_id)}">Aprobar</button><button class="btn ghost small" data-reject="${esc(student.matricula_id)}">Rechazar</button>` : ''}${student.estado_matricula === 'ACTIVA' ? `<button class="btn warn small" data-expel="${esc(student.matricula_id)}">Expulsar</button><button class="btn ghost small" data-unlock="${esc(student.id)}">Desbloquear</button><button class="btn ghost small" data-reset="${esc(student.id)}">Restablecer clave</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="4" class="empty">No hay solicitudes ni estudiantes.</td></tr>'}</tbody></table></div>`, true);
     bindClose(root);
+    $('#enroll-search').addEventListener('submit', async event => {
+      event.preventDefault();
+      const box = $('#enroll-results');
+      try {
+        const found = await api(`/api/cursos/${id}/buscar?q=${encodeURIComponent(new FormData(event.target).get('q'))}`);
+        box.innerHTML = found.students.length
+          ? `<div class="table-wrap"><table><tbody>${found.students.map(s => `<tr><td><b>${esc(s.apellidos)}, ${esc(s.nombres)}</b><br><small>${esc(s.email)}</small></td><td><button type="button" class="btn primary small" data-enroll="${esc(s.id)}">➕ Matricular</button></td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="empty">No hay estudiantes para agregar con ese dato. Puede que ya esté en el curso o que aún no tenga cuenta.</p>';
+        $$('[data-enroll]', box).forEach(button => button.addEventListener('click', async () => {
+          try { await api(`/api/cursos/${id}/matricular`, { method: 'POST', body: { estudianteId: button.dataset.enroll } }); toast('Estudiante matriculado'); courseStudentsModal(id); }
+          catch (error) { toast(error.message); }
+        }));
+      } catch (error) { box.innerHTML = `<p class="error">${esc(error.message)}</p>`; }
+    });
     $('#csv-upload').addEventListener('click', async () => {
       const file = $('#csv-file').files[0];
       if (!file) return toast('Selecciona un CSV');
@@ -446,10 +460,38 @@
     });
   }
 
+  function accountState(student) {
+    if (student.estado === 'BLOQUEADA') return ['Suspendida', 'red'];
+    if (student.estado === 'PENDIENTE') return ['Pendiente', 'amber'];
+    if (student.bloqueado_hasta && new Date(student.bloqueado_hasta) > new Date()) return ['Bloqueada por intentos', 'red'];
+    if (student.debe_cambiar_clave) return ['Cambio de clave', 'amber'];
+    return ['Activa', 'green'];
+  }
+
+  function lastSeen(student) {
+    if (student.en_linea) return '<span class="badge green">🟢 En línea</span>';
+    const date = student.ultima_actividad || student.ultimo_acceso;
+    if (!date) return 'Nunca se ha conectado';
+    const min = Math.max(1, Math.floor((Date.now() - new Date(date)) / 60000));
+    const ago = min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} días`;
+    return `Hace ${ago}<br><small>${fmt(date)}</small>`;
+  }
+
   function renderStudentTable(selector, prefix) {
     const target = $(selector);
-    target.innerHTML = state.students.length ? `<div class="table-wrap"><table><thead><tr><th>Estudiante</th><th>Cursos</th><th>Estado</th><th>Último acceso</th><th>Acciones</th></tr></thead><tbody>${state.students.map(student => `<tr><td><b>${esc(student.apellidos)}, ${esc(student.nombres)}</b><br><small>${esc(student.email)}</small></td><td>${esc(student.cursos || '—')}</td><td><span class="badge ${student.bloqueado_hasta && new Date(student.bloqueado_hasta) > new Date() ? 'red' : student.debe_cambiar_clave ? 'amber' : 'green'}">${student.bloqueado_hasta && new Date(student.bloqueado_hasta) > new Date() ? 'Bloqueado' : student.debe_cambiar_clave ? 'Cambio obligatorio' : 'Activo'}</span></td><td>${fmt(student.ultimo_acceso)}</td><td><div class="actions"><button class="btn ghost small" data-unlock="${esc(student.id)}">Desbloquear</button><button class="btn ghost small" data-reset="${esc(student.id)}">Restablecer clave</button></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No se encontraron estudiantes.</p>';
+    target.innerHTML = state.students.length ? `<div class="table-wrap"><table><thead><tr><th>Estudiante</th><th>Cursos</th><th>Estado</th><th>Conexión</th><th>Acciones</th></tr></thead><tbody>${state.students.map(student => `<tr><td><b>${esc(student.apellidos)}, ${esc(student.nombres)}</b><br><small>${esc(student.email)}</small></td><td>${esc(student.cursos || '—')}</td><td><span class="badge ${accountState(student)[1]}">${accountState(student)[0]}</span></td><td>${lastSeen(student)}</td><td><div class="actions"><button class="btn ghost small" data-unlock="${esc(student.id)}">Desbloquear</button><button class="btn ghost small" data-reset="${esc(student.id)}">Restablecer clave</button>${prefix !== 'admin' ? '' : student.estado === 'BLOQUEADA' ? `<button class="btn primary small" data-state="reactivar" data-id="${esc(student.id)}">Reactivar</button>` : `<button class="btn danger small" data-state="suspender" data-id="${esc(student.id)}">Suspender</button>`}</div></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No se encontraron estudiantes.</p>';
     $$('[data-unlock]', target).forEach(button => button.addEventListener('click', () => unlockStudent(button.dataset.unlock, prefix)));
+    $$('[data-state]', target).forEach(button => button.addEventListener('click', async () => {
+      const action = button.dataset.state;
+      if (!confirm(action === 'suspender' ? '¿Suspender esta cuenta? No podrá entrar hasta que la reactives.' : '¿Reactivar esta cuenta?')) return;
+      try {
+        await api(`/api/admin/estudiantes/${button.dataset.id}/${action}`, { method: 'POST', body: {} });
+        const student = state.students.find(x => x.id === button.dataset.id);
+        student.estado = action === 'suspender' ? 'BLOQUEADA' : 'ACTIVA';
+        if (action === 'suspender') student.en_linea = false;
+        toast(action === 'suspender' ? 'Cuenta suspendida' : 'Cuenta reactivada'); renderStudentTable(selector, prefix);
+      } catch (error) { toast(error.message); }
+    }));
     $$('[data-reset]', target).forEach(button => button.addEventListener('click', () => resetStudentModal(button.dataset.reset, prefix)));
   }
 
@@ -480,7 +522,8 @@
   async function renderSummary() {
     const data = await api('/api/admin/resumen');
     state.summary = data.summary;
-    $('#panel-main').innerHTML = pageHead('Resumen administrativo', 'Estado general de MathQuest.') + `<div class="grid four">${[['Cursos', data.summary.cursos], ['Estudiantes', data.summary.estudiantes], ['Matriculados', data.summary.matriculados], ['Docentes activos', data.summary.docentes], ['Notas registradas', data.summary.notas], ['Cuentas pendientes', data.summary.pendientes]].map(([label, value]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`).join('')}</div><div class="card"><h2>Accesos rápidos</h2><div class="row"><button class="btn ghost" data-view="docentes">Gestionar docentes</button><button class="btn ghost" data-view="estudiantes">Buscar estudiantes</button><button class="btn ghost" data-view="admin-cursos">Ver todos los cursos</button><button class="btn ghost" data-view="auditoria">Revisar auditoría</button></div></div>`;
+    if (data.alerts.length) toast('🚨 Hay intentos repetidos con correos ya registrados');
+    $('#panel-main').innerHTML = pageHead('Resumen administrativo', 'Estado general de MathQuest.') + (data.alerts.length ? `<div class="notice" role="alert"><b>🚨 Alguien insiste en crear una cuenta con un correo ya registrado (últimos 7 días):</b><br>${data.alerts.map(x => `${esc(x.email)}: ${x.veces} intentos, el último ${fmt(x.ultima)}`).join('<br>')}</div>` : '') + `<div class="grid four">${[['Cursos', data.summary.cursos], ['Estudiantes', data.summary.estudiantes], ['Matriculados', data.summary.matriculados], ['Docentes activos', data.summary.docentes], ['Notas registradas', data.summary.notas], ['Cuentas pendientes', data.summary.pendientes]].map(([label, value]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`).join('')}</div><div class="card"><h2>Accesos rápidos</h2><div class="row"><button class="btn ghost" data-view="docentes">Gestionar docentes</button><button class="btn ghost" data-view="estudiantes">Buscar estudiantes</button><button class="btn ghost" data-view="admin-cursos">Ver todos los cursos</button><button class="btn ghost" data-view="auditoria">Revisar auditoría</button></div></div>`;
     $$('[data-view]', $('#panel-main')).forEach(button => button.addEventListener('click', () => { state.view = button.dataset.view; renderView(); }));
   }
 
@@ -535,6 +578,7 @@
   async function renderAllStudents() {
     await loadCourses();
     $('#panel-main').innerHTML = pageHead('Todos los estudiantes', 'Busca por nombre, apellido, correo o curso.') + `<div class="card"><form id="all-students-search" class="toolbar"><label class="grow">Buscar<input name="q" value="${esc(state.search)}"></label><label>Curso<select name="cursoId">${courseOptions(state.selectedCourse)}</select></label><button class="btn primary">Buscar</button></form><div id="all-students-results"></div></div>`;
+    setTimeout(() => $('#all-students-search')?.requestSubmit(), 0);
     $('#all-students-search').addEventListener('submit', async event => {
       event.preventDefault();
       const form = new FormData(event.target);
@@ -556,13 +600,8 @@
   async function renderPending() {
     const data = await api('/api/admin/pendientes');
     state.pending = data.users;
-    $('#panel-main').innerHTML = pageHead('Cuentas pendientes', 'Activa manualmente cuando el correo no esté configurado o el enlace haya fallado.', '<button class="btn primary" id="approve-all">✅ Aprobar todos los estudiantes</button>') +
-      (data.alerts.length ? `<div class="notice"><b>⚠️ Intentos de registro con un correo que ya existe (últimos 7 días):</b><br>${data.alerts.map(a => `${esc(a.email)}: ${a.veces} vez/veces, última ${fmt(a.ultima)}`).join('<br>')}</div>` : '') + `<div class="table-wrap"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Fecha</th><th></th></tr></thead><tbody>${data.users.map(user => `<tr><td>${esc(user.email)}</td><td>${esc(user.nombres)} ${esc(user.apellidos)}</td><td>${esc(user.rol)}</td><td>${fmt(user.creado_en)}</td><td><button class="btn primary small" data-activate="${esc(user.id)}">Activar cuenta</button></td></tr>`).join('')}</tbody></table></div>`;
-    $('#approve-all').addEventListener('click', async () => {
-      if (!confirm('¿Aprobar a TODOS los estudiantes pendientes?')) return;
-      try { const r = await api('/api/admin/pendientes/aprobar-estudiantes', { method: 'POST', body: {} }); toast(`Estudiantes aprobados: ${r.total}`); renderPending(); }
-      catch (error) { toast(error.message); }
-    });
+    $('#panel-main').innerHTML = pageHead('Cuentas pendientes', 'Activa manualmente cuando el correo no esté configurado o el enlace haya fallado.') +
+      `<div class="table-wrap"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Fecha</th><th></th></tr></thead><tbody>${data.users.map(user => `<tr><td>${esc(user.email)}</td><td>${esc(user.nombres)} ${esc(user.apellidos)}</td><td>${esc(user.rol)}</td><td>${fmt(user.creado_en)}</td><td><button class="btn primary small" data-activate="${esc(user.id)}">Activar cuenta</button></td></tr>`).join('')}</tbody></table></div>`;
     $$('[data-activate]').forEach(button => button.addEventListener('click', async () => { await api(`/api/admin/estudiantes/${button.dataset.activate}/activar`, { method: 'POST', body: {} }); toast('Cuenta activada'); renderPending(); }));
   }
 

@@ -82,16 +82,18 @@ async function register({ email, password, nombres, apellidos }, domain) {
   const passwordHash = await hashPassword(password);
   await transaction(async client => {
     const result = await client.query(
-      `INSERT INTO usuarios (email, nombres, apellidos, password_hash, estado)
-       VALUES ($1, $2, $3, $4, 'PENDIENTE') ON CONFLICT (email) DO NOTHING RETURNING id`,
-      [email, nombres.trim(), apellidos.trim(), passwordHash]
+      // Los estudiantes entran al instante; docentes y administradores sí necesitan aprobación.
+      `INSERT INTO usuarios (email, nombres, apellidos, password_hash, estado, verificado_en)
+       VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN NULL ELSE NOW() END) ON CONFLICT (email) DO NOTHING RETURNING id`,
+      [email, nombres.trim(), apellidos.trim(), passwordHash, elevated ? 'PENDIENTE' : 'ACTIVA', elevated]
     );
     if (!result.rows[0]) throw new AppError(409, DUPLICATE_MESSAGE, 'CORREO_REPETIDO');
+    if (!elevated) return;
     const token = await issueVerification(result.rows[0].id, client);
     const mailer = require('./mailer');
     if (mailer.configured) await mailer.sendVerification(email, token);
   });
-  return { pending: true };
+  return elevated ? { pending: true } : { pending: false, active: true };
 }
 
 const DUPLICATE_MESSAGE = '⚠️ Ya existe una cuenta con este correo. Inicia sesión o pide ayuda a tu profesor.';

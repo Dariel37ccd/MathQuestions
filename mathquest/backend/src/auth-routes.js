@@ -41,9 +41,10 @@ function router(app) {
     const result = await register({ email, password, nombres, apellidos }, config.domain);
     res.status(202).json({
       // Mensaje único: no revela si el correo ya tenía cuenta.
-      message: 'Si el correo es válido, te enviamos un enlace para activar la cuenta (vence en 24 horas y sirve una sola vez). Si ya tenías cuenta, solo inicia sesión.',
-      pending: true,
-      manualActivation: !mailer.configured
+      message: result.active ? 'Cuenta creada. Ya puedes iniciar sesión.' : 'Si el correo es válido, te enviamos un enlace para activar la cuenta (vence en 24 horas y sirve una sola vez). Si ya tenías cuenta, solo inicia sesión.',
+      pending: result.pending,
+      active: Boolean(result.active),
+      manualActivation: result.pending && !mailer.configured
     });
   }));
 
@@ -85,6 +86,9 @@ function router(app) {
     // Una clave temporal vencida ya no sirve (se responde igual que una clave incorrecta).
     if (user.debe_cambiar_clave && user.clave_temporal_expira_en && user.clave_temporal_expira_en < new Date()) {
       throw new AppError(401, 'Correo o contraseña incorrectos. Pide un nuevo restablecimiento si tu clave temporal venció', 'CREDENCIALES');
+    }
+    if (user.estado === 'BLOQUEADA') {
+      throw new AppError(401, 'Tu cuenta está suspendida. Habla con el administrador para reactivarla.', 'CUENTA_SUSPENDIDA');
     }
     if (user.estado !== 'ACTIVA' || !user.verificado_en) {
       throw new AppError(401, 'Correo o contraseña incorrectos, o la cuenta aún requiere activación', 'CREDENCIALES');

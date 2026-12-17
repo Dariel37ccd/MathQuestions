@@ -22,6 +22,7 @@ CREATE TABLE usuarios (
   estado               estado_cuenta NOT NULL DEFAULT 'PENDIENTE',
   verificado_en        TIMESTAMPTZ,
   ultimo_acceso        TIMESTAMPTZ,
+  ultima_actividad     TIMESTAMPTZ,
   intentos_fallidos    SMALLINT NOT NULL DEFAULT 0 CHECK (intentos_fallidos >= 0),
   bloqueado_hasta      TIMESTAMPTZ,
   debe_cambiar_clave   BOOLEAN NOT NULL DEFAULT FALSE,

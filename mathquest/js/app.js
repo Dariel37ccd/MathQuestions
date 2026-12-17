@@ -355,7 +355,7 @@ function renderStudentLogin() {
         <div class="tabs"><button type="button" class="${!registering ? 'active' : ''}" data-login-mode="login">Entrar</button><button type="button" class="${registering ? 'active' : ''}" data-login-mode="registro">Crear cuenta</button></div>
         <label>Correo institucional<input id="s-email" type="email" autocomplete="username" placeholder="nombre@${esc(CFG.INSTITUTION_DOMAIN)}" required></label>
         <label>Contraseña<input id="s-pass" type="password" autocomplete="${registering ? 'new-password' : 'current-password'}" minlength="4" placeholder="${registering ? 'Mínimo 4 caracteres' : 'Tu contraseña'}" required></label>
-        ${registering ? `<div class="row2"><label>Nombre<input id="s-nombre" maxlength="80" autocomplete="given-name" placeholder="Tu nombre" required></label><label>Apellido<input id="s-apellido" maxlength="80" autocomplete="family-name" placeholder="Tu apellido" required></label></div><p class="hint">Después de registrarte, abre el enlace de activación que recibiste por correo. Si el colegio no tiene correo configurado, un administrador activará tu cuenta.</p>` : '<p class="hint">Entra directo a practicar. Después puedes unirte a los cursos de tus profesores en <b>Mis cursos</b>.</p>'}
+        ${registering ? `<div class="row2"><label>Nombre<input id="s-nombre" maxlength="80" autocomplete="given-name" placeholder="Tu nombre" required></label><label>Apellido<input id="s-apellido" maxlength="80" autocomplete="family-name" placeholder="Tu apellido" required></label></div><p class="hint">Al crear tu cuenta ya puedes entrar. Guarda bien tu contraseña.</p>` : '<p class="hint">Entra directo a practicar. Después puedes unirte a los cursos de tus profesores en <b>Mis cursos</b>.</p>'}
         <p class="form-error" id="s-err" role="alert"></p>
         <button class="btn btn-primary btn-lg" type="submit" id="s-go">${registering ? 'Crear mi cuenta' : '¡Entrar!'}</button>
       </form></div>
@@ -373,10 +373,17 @@ function renderStudentLogin() {
     err.textContent = ''; $('#s-go').disabled = true; $('#s-go').textContent = S.loginMode === 'registro' ? 'Registrando…' : 'Entrando…';
     if (S.loginMode === 'registro') {
       const r = await Store.registerStudent(data);
-      $('#s-go').disabled = false;
-      if (!r.ok) { err.textContent = r.error; return; }
+      $('#s-go').disabled = false; $('#s-go').textContent = 'Crear mi cuenta';
+      if (!r.ok) {
+        err.textContent = r.error;
+        if (/ya existe una cuenta/i.test(r.error)) {
+          const m = modal(`<div class="modal-icon">⚠️</div><h2>Esta cuenta ya está creada</h2><p>Ya hay una cuenta con ese correo. Inicia sesión; si olvidaste tu clave, pide ayuda a tu profesor.</p><div class="modal-actions"><button class="btn btn-primary" id="dup-ok">Ir a iniciar sesión</button></div>`);
+          $('#dup-ok').addEventListener('click', () => { m.close(); S.loginMode = 'login'; renderStudentLogin(); });
+        }
+        return;
+      }
       S.loginMode = 'login'; renderStudentLogin();
-      toast(r.manualActivation ? 'Cuenta registrada. Pide al administrador que la active.' : 'Cuenta registrada. Revisa tu correo y abre el enlace de activación.');
+      toast(r.active ? '✅ Cuenta creada. ¡Ya puedes entrar!' : r.manualActivation ? 'Cuenta registrada. Pide al administrador que la active.' : 'Cuenta registrada. Revisa tu correo y abre el enlace de activación.');
       return;
     }
     const r = await Store.authStudent(data);
@@ -1071,3 +1078,8 @@ window.addEventListener('mq:logout', () => {
 Sound.init();
 refreshLevels();
 renderSplash();
+
+/* Señal de "estoy conectado" para que el profesor vea quién está en línea. */
+setInterval(() => {
+  if (S.user && !S.guest && !document.hidden) fetch('/api/auth/sesion', { credentials: 'same-origin' }).catch(() => {});
+}, 60000);

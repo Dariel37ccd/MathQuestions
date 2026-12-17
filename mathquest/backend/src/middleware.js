@@ -14,7 +14,7 @@ async function loadSession(req, res, next) {
   try {
     const result = await query(
       `SELECT s.token_hash, s.ultimo_uso, u.id, u.email, u.nombres, u.apellidos, u.estado,
-              u.verificado_en, u.debe_cambiar_clave, u.eliminado_en,
+              u.verificado_en, u.debe_cambiar_clave, u.eliminado_en, u.ultima_actividad,
               COALESCE(ca.rol, 'ESTUDIANTE') AS rol
        FROM sesiones s
        JOIN usuarios u ON u.id = s.usuario_id
@@ -33,6 +33,9 @@ async function loadSession(req, res, next) {
         mustChangePassword: row.debe_cambiar_clave
       };
       req.sessionTokenHash = row.token_hash;
+      if (Date.now() - new Date(row.ultima_actividad || 0).getTime() > 30000) {
+        query('UPDATE usuarios SET ultima_actividad = NOW() WHERE id = $1', [row.id]).catch(() => {});
+      }
       if (Date.now() - new Date(row.ultimo_uso || 0).getTime() > 300000) {
         query('UPDATE sesiones SET ultimo_uso = NOW() WHERE token_hash = $1', [row.token_hash]).catch(() => {});
       }

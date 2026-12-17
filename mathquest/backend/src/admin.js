@@ -56,18 +56,6 @@ function router(app) {
     res.status(201).json({ ok: true });
   }));
 
-  // Aprueba de una vez a los ESTUDIANTES pendientes (docentes y administradores van uno por uno).
-  app.post('/api/admin/pendientes/aprobar-estudiantes', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
-    const result = await query(
-      `UPDATE usuarios u SET estado = 'ACTIVA', verificado_en = NOW(), actualizado_en = NOW()
-       WHERE u.estado = 'PENDIENTE' AND u.eliminado_en IS NULL
-         AND NOT EXISTS (SELECT 1 FROM correos_autorizados ca WHERE ca.email = u.email AND ca.activo AND ca.rol <> 'ESTUDIANTE')
-       RETURNING u.id`
-    );
-    await audit(null, req.user.id, 'APROBAR_TODOS_ESTUDIANTES', 'usuario', null, { total: result.rowCount });
-    res.json({ total: result.rowCount });
-  }));
-
   app.get('/api/admin/resumen', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
     const result = await query(
       `SELECT
@@ -81,7 +69,13 @@ function router(app) {
         (SELECT COUNT(*) FROM usuarios WHERE estado = 'PENDIENTE' AND eliminado_en IS NULL) AS pendientes`
     );
     const row = result.rows[0];
-    res.json({ summary: Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)])) });
+    // Solo se avisa cuando alguien insiste (3 veces o más) con un correo que ya tiene cuenta.
+    const alerts = await query(
+      `SELECT detalles->>'email' AS email, COUNT(*)::int AS veces, MAX(creado_en) AS ultima
+       FROM auditoria WHERE accion = 'REGISTRO_DUPLICADO' AND creado_en > NOW() - INTERVAL '7 days'
+       GROUP BY 1 HAVING COUNT(*) >= 3 ORDER BY 3 DESC LIMIT 50`
+    );
+    res.json({ summary: Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)])), alerts: alerts.rows });
   }));
 
   app.get('/api/admin/correos-autorizados', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {

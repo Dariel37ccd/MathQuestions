@@ -159,6 +159,11 @@ async function ensureSchema() {
     await pool.query('ALTER TABLE calificaciones ADD COLUMN IF NOT EXISTS aviso_borrado_en TIMESTAMPTZ');
     await pool.query('CREATE INDEX IF NOT EXISTS idx_calificaciones_retencion ON calificaciones (actualizado_en) WHERE eliminado_en IS NULL');
     await pool.query('CREATE INDEX IF NOT EXISTS idx_intentos_limpieza ON intentos (iniciado_en)');
+    await pool.query('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultima_actividad TIMESTAMPTZ');
+    // Estudiantes que quedaron esperando activación con la versión anterior.
+    await pool.query(`UPDATE usuarios u SET estado = 'ACTIVA', verificado_en = NOW()
+      WHERE u.estado = 'PENDIENTE' AND u.eliminado_en IS NULL
+        AND NOT EXISTS (SELECT 1 FROM correos_autorizados ca WHERE ca.email = u.email AND ca.activo AND ca.rol <> 'ESTUDIANTE')`);
   }
 }
 
