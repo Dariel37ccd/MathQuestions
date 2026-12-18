@@ -497,3 +497,35 @@ test('15. Primera configuración por navegador: protegida, de un solo uso y sin 
   assert.equal((await c.get('/api/setup/estado')).data.available, false);
   assert.equal((await c.post('/api/setup/admin', { token: SETUP_TOKEN, password: nueva, confirmar: nueva })).status, 404);
 });
+
+test('16. Un borrador se puede guardar otra vez y luego publicar', async () => {
+  const doc = new Client(); await doc.login(mail.doc, pw.doc);
+  const op = [1, 2, 3, 4].map((n, i) => ({ etiqueta: 'ABCD'[i], texto: String(n) }));
+  const preguntas = [{ visual: 'fresa', enunciado: '1 + 1', opciones: op, respuestaCorrecta: 'B' }];
+  const created = await doc.post('/api/docente/evaluaciones', { titulo: 'Borrador doble', tipo: 'EXAMEN', preguntas });
+  assert.equal(created.status, 201);
+  const id = created.data.evaluation.id;
+  const again = await doc.put('/api/docente/evaluaciones/' + id, { titulo: 'Borrador doble 2', tipo: 'EXAMEN', preguntas });
+  assert.equal(again.status, 200);
+  assert.equal((await doc.post(`/api/docente/evaluaciones/${id}/publicar`, {})).status, 200);
+});
+
+test('17. Un nivel lleva operación, sin tiempo ni descripción, y el estudiante lo ve en su tema', async () => {
+  const doc = new Client(); await doc.login(mail.doc, pw.doc);
+  const op = [1, 2, 3, 4].map((n, i) => ({ etiqueta: 'ABCD'[i], texto: String(n) }));
+  const preguntas = [{ visual: 'manzana', enunciado: '1 + 1', opciones: op, respuestaCorrecta: 'B' }];
+  assert.equal((await doc.post('/api/docente/evaluaciones', { titulo: 'Sin operación', tipo: 'NIVEL', preguntas })).status, 400);
+  const created = await doc.post('/api/docente/evaluaciones', { titulo: 'Sumas fáciles', tipo: 'NIVEL', tema: 'suma', descripcion: 'x', duracionMinutos: 30, aperturaEn: '2030-01-01T00:00:00Z', preguntas });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.evaluation.topic, 'suma');
+  assert.equal(created.data.evaluation.minutes, 0);
+  assert.equal(created.data.evaluation.opensAt, null);
+  const id = created.data.evaluation.id;
+  assert.equal((await doc.post(`/api/docente/evaluaciones/${id}/publicar`, {})).status, 200);
+  await createUser('nivel.alumno1@donbosco.edu.ec', '1234', { rol: 'ESTUDIANTE' });
+  const est = new Client(); await est.login('nivel.alumno1@donbosco.edu.ec', '1234');
+  const lr = await est.get('/api/niveles');
+  const levels = lr.data.levels;
+  assert.ok(levels.some(l => l.id === id && l.topic === 'suma'));
+});
+

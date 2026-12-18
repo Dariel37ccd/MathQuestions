@@ -165,7 +165,8 @@
       <div class="userbox"><span class="avatar">${state.user.role === 'ADMINISTRADOR' ? '🛡️' : '👩‍🏫'}</span><span class="name">${esc(state.user.nombres)}<br><small>${state.user.role === 'ADMINISTRADOR' ? 'Administrador' : 'Docente'}</small></span><button class="btn ghost small" id="logout" type="button">Salir</button></div>
     </header><main id="panel-main"></main>`;
     $$('[data-view]').forEach(button => button.addEventListener('click', () => { state.view = button.dataset.view; state.editor = null; renderView(); }));
-    $('#logout').addEventListener('click', async () => { await api('/api/auth/salir', { method: 'POST', body: {} }); state.user = null; showLogin(); });
+    $('#logout').addEventListener('click', async () => { try { await api('/api/auth/salir', { method: 'POST', body: {} }); } catch (e) { /* igual se sale */ }
+      state.user = null; location.href = '/?inicio=1'; });
     renderView();
   }
 
@@ -298,7 +299,7 @@
     state.notifications = notifications.notifications;
     $('#panel-main').innerHTML = pageHead('Niveles y pruebas', 'Arma las preguntas como se ven en el videojuego, míralas antes de publicar o súbelas desde un documento Word.', '<button class="btn primary" id="new-evaluation">➕ Nueva evaluación</button>') +
       importCard() +
-      (state.evaluations.length ? `<div class="table-wrap"><table><thead><tr><th>Título</th><th>Curso</th><th>Tipo</th><th>Preguntas</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${state.evaluations.map(item => `<tr><td><b>${esc(item.title)}</b><br><small class="muted">${item.opensAt || item.closesAt ? `${fmt(item.opensAt)} → ${fmt(item.closesAt)}` : 'Sin fechas'}</small></td><td>${esc(item.courseName || 'Todos')}</td><td>${esc(item.type)}</td><td>${item.questionCount}</td><td><span class="badge ${item.status === 'PUBLICADA' ? 'green' : item.status === 'BORRADOR' ? 'amber' : ''}">${esc(item.status)}</span></td><td><div class="actions"><button class="btn ghost small" data-preview-eval="${esc(item.id)}">👁 Ver</button><button class="btn ghost small" data-edit-eval="${esc(item.id)}">Editar</button><button class="btn ghost small" data-duplicate="${esc(item.id)}">Duplicar</button>${item.status === 'BORRADOR' ? `<button class="btn primary small" data-publish="${esc(item.id)}">Publicar</button>` : `<button class="btn warn small" data-archive-eval="${esc(item.id)}">Archivar</button>`}<button class="btn danger small" data-delete-eval="${esc(item.id)}">Eliminar</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">Aún no hay niveles ni pruebas.</div>');
+      (state.evaluations.length ? `<div class="table-wrap"><table><thead><tr><th>Título</th><th>Curso</th><th>Tipo</th><th>Preguntas</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${state.evaluations.map(item => `<tr><td><b>${esc(item.title)}</b><br><small class="muted">${item.opensAt || item.closesAt ? `${fmt(item.opensAt)} → ${fmt(item.closesAt)}` : 'Sin fechas'}</small></td><td>${esc(item.courseName || 'Todos')}</td><td>${item.type === 'NIVEL' ? `Nivel${item.topic ? ' · ' + esc(TEMAS_ES[item.topic] || item.topic) : ''}` : 'Examen'}</td><td>${item.questionCount}</td><td><span class="badge ${item.status === 'PUBLICADA' ? 'green' : item.status === 'BORRADOR' ? 'amber' : ''}">${esc(item.status)}</span></td><td><div class="actions"><button class="btn ghost small" data-preview-eval="${esc(item.id)}">👁 Ver</button><button class="btn ghost small" data-edit-eval="${esc(item.id)}">Editar</button><button class="btn ghost small" data-duplicate="${esc(item.id)}">Duplicar</button>${item.status === 'BORRADOR' ? `<button class="btn primary small" data-publish="${esc(item.id)}">Publicar</button>` : `<button class="btn warn small" data-archive-eval="${esc(item.id)}">Archivar</button>`}<button class="btn danger small" data-delete-eval="${esc(item.id)}">Eliminar</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">Aún no hay niveles ni pruebas.</div>');
     $('#new-evaluation').addEventListener('click', () => newEditor());
     $('#sample-preview').innerHTML = questionPreviewHtml(normalizeQuestion({ enunciado: '2 + 1', visual: 'fresa', respuestaCorrecta: 'C', opciones: [1, 2, 3, 4].map((n, i) => ({ etiqueta: 'ABCD'[i], texto: String(n) })) }));
     $('#import-file').addEventListener('change', async event => {
@@ -308,7 +309,7 @@
       try {
         const result = await api('/api/docente/importar', { method: 'POST', body });
         state.editorWarning = [result.warning, ...(result.warnings || []).slice(0, 6)].filter(Boolean).join(' · ') || 'Revisa cada pregunta antes de guardar.';
-        state.editor = { id: '', title: file.name.replace(/\.[^.]+$/, ''), type: 'EXAMEN', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: result.questions.map(normalizeQuestion) };
+        state.editor = { id: '', title: file.name.replace(/\.[^.]+$/, ''), type: 'EXAMEN', topic: '', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: result.questions.map(normalizeQuestion) };
         renderEditor();
       } catch (error) {
         $('#import-error').textContent = error.message + (error.details?.errors ? ': ' + error.details.errors.join(' · ') : '');
@@ -330,6 +331,7 @@
     $$('[data-delete-eval]').forEach(button => button.addEventListener('click', () => deleteEvaluation(button.dataset.deleteEval)));
   }
 
+  const TEMAS_ES = { suma: '➕ Suma', resta: '➖ Resta', multiplicacion: '✖️ Multiplicación', division: '➗ División' };
   const FRUIT_LIST = window.MQVisual ? MQVisual.FRUITS : [];
 
   /* Qué se ve en la pestaña "Cómo debe verse" (no hay que descargar nada) */
@@ -356,7 +358,7 @@
 
   function newEditor(question = null) {
     state.editorWarning = '';
-    state.editor = { id: '', title: '', type: 'NIVEL', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: [question ? normalizeQuestion(question) : blankQuestion()] };
+    state.editor = { id: '', title: '', type: 'NIVEL', topic: '', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: [question ? normalizeQuestion(question) : blankQuestion()] };
     renderEditor();
   }
 
@@ -368,7 +370,7 @@
     const data = await api(`/api/docente/evaluaciones/${id}`);
     const item = data.evaluation;
     state.editorWarning = '';
-    state.editor = { ...item, durationMinutes: item.minutes || 0, opensAt: localDate(item.opensAt), closesAt: localDate(item.closesAt), questions: item.questions.map(normalizeQuestion) };
+    state.editor = { ...item, topic: item.topic || '', durationMinutes: item.minutes || 0, opensAt: localDate(item.opensAt), closesAt: localDate(item.closesAt), questions: item.questions.map(normalizeQuestion) };
     renderEditor();
   }
 
@@ -410,8 +412,8 @@
     $('#panel-main').innerHTML = pageHead(editor.id ? 'Editar evaluación' : 'Nueva evaluación', 'Escribe solo números: el videojuego los muestra como frutas o como números.', '<button class="btn ghost" id="back-evaluations">← Volver</button>') +
       (state.editorWarning ? `<div class="notice">${esc(state.editorWarning)}</div>` : '') +
       `<div class="card"><div class="editor-meta"><label>Título<input data-editor="title" value="${esc(editor.title)}" maxlength="140"></label><label>Tipo<select data-editor="type"><option value="NIVEL" ${editor.type === 'NIVEL' ? 'selected' : ''}>Nivel</option><option value="EXAMEN" ${editor.type === 'EXAMEN' ? 'selected' : ''}>Examen</option></select></label><label>Curso<select data-editor="courseId"><option value="">Todos los cursos</option>${state.courses.map(course => `<option value="${esc(course.id)}" ${editor.courseId === course.id ? 'selected' : ''}>${esc(course.name)}</option>`).join('')}</select></label></div>
-      <label>Descripción<input data-editor="description" value="${esc(editor.description || '')}" maxlength="1000"></label>
-      <div class="row"><label>Duración (minutos, 0 = sin límite)<input data-editor="durationMinutes" type="number" min="0" max="180" value="${esc(editor.durationMinutes || 0)}"></label>${dateField('opensAt', 'Apertura (fecha y hora)', editor.opensAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}${dateField('closesAt', 'Cierre (fecha y hora)', editor.closesAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}</div></div>
+      ${editor.type === 'NIVEL' ? `<label>Operación del nivel<select data-editor="topic"><option value="">Elige la operación…</option>${Object.entries(TEMAS_ES).map(([key, name]) => `<option value="${key}" ${editor.topic === key ? 'selected' : ''}>${name}</option>`).join('')}</select></label><p class="small muted">Los niveles no llevan tiempo, fechas ni descripción. Aparecen dentro del tema (Sumas, Restas…) para jugar cuando quieran.</p></div>` : `<label>Descripción<input data-editor="description" value="${esc(editor.description || '')}" maxlength="1000"></label>
+      <div class="row"><label>Duración (minutos, 0 = sin límite)<input data-editor="durationMinutes" type="number" min="0" max="180" value="${esc(editor.durationMinutes || 0)}"></label>${dateField('opensAt', 'Apertura (fecha y hora)', editor.opensAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}${dateField('closesAt', 'Cierre (fecha y hora)', editor.closesAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}</div></div>`}
       <div id="questions">${editor.questions.map((question, index) => questionEditor(question, index)).join('')}</div>
       <button class="btn ghost" id="add-question">➕ Agregar pregunta</button>
       <div class="editor-actions"><button class="btn ghost" id="preview-all">👁 Vista previa</button><button class="btn primary" id="save-draft">Guardar borrador</button>${editor.id ? '<button class="btn primary" id="publish-draft">Guardar y publicar</button>' : ''}<button class="btn ghost" id="back-evaluations-2">Cancelar</button></div>`;
@@ -421,6 +423,7 @@
     $('#preview-all').addEventListener('click', () => previewModal(editor.questions, editor.title));
     $$('[data-editor]').forEach(input => input.addEventListener('input', () => {
       editor[input.dataset.editor] = input.type === 'number' ? Number(input.value) : input.value;
+      if (input.dataset.editor === 'type') { renderEditor(); return; }
       if (input.dataset.datetext) { dateNote(input.dataset.datetext, input.value); const pick = $(`[data-picker="${input.dataset.datetext}"]`); if (pick) pick.value = pickerValue(input.value); }
     }));
     $$('[data-picker]').forEach(picker => picker.addEventListener('input', () => {
@@ -451,7 +454,7 @@
     $$('[data-remove-q]').forEach(button => button.addEventListener('click', () => { editor.questions.splice(Number(button.dataset.removeQ), 1); if (!editor.questions.length) editor.questions.push(blankQuestion()); renderEditor(); }));
     $('#save-draft').addEventListener('click', () => saveEditor(false));
     $('#publish-draft')?.addEventListener('click', () => saveEditor(true));
-    ['opensAt', 'closesAt'].forEach(field => dateNote(field, editor[field]));
+    if (editor.type !== 'NIVEL') ['opensAt', 'closesAt'].forEach(field => dateNote(field, editor[field]));
   }
 
   function questionEditor(question, index) {
@@ -472,10 +475,12 @@
   async function saveEditor(publish) {
     const editor = state.editor;
     try {
-      const opens = parseDateTime(editor.opensAt), closes = parseDateTime(editor.closesAt, true);
+      const isLevel = editor.type === 'NIVEL';
+      if (isLevel && !editor.topic) throw new Error('Elige si el nivel es de suma, resta, multiplicación o división');
+      const opens = isLevel ? null : parseDateTime(editor.opensAt), closes = isLevel ? null : parseDateTime(editor.closesAt, true);
       if (opens === undefined) throw new Error('La fecha de apertura no se entiende. Escríbela así: 18/12/2026 08:30');
       if (closes === undefined) throw new Error('La fecha de cierre no se entiende. Escríbela así: 18/12/2026 08:30');
-      const body = { titulo: editor.title, tipo: editor.type, cursoId: editor.courseId || null, descripcion: editor.description, duracionMinutos: editor.durationMinutes, aperturaEn: opens ? opens.toISOString() : null, cierreEn: closes ? closes.toISOString() : null, preguntas: editor.questions.map(q => ({ enunciado: q.enunciado, visual: q.visual, puntos: q.puntos || 1, respuestaCorrecta: q.respuestaCorrecta, opciones: q.opciones })) };
+      const body = { titulo: editor.title, tipo: editor.type, tema: isLevel ? editor.topic : undefined, cursoId: editor.courseId || null, descripcion: isLevel ? '' : editor.description, duracionMinutos: isLevel ? 0 : editor.durationMinutes, aperturaEn: opens ? opens.toISOString() : null, cierreEn: closes ? closes.toISOString() : null, preguntas: editor.questions.map(q => ({ enunciado: q.enunciado, visual: q.visual, puntos: q.puntos || 1, respuestaCorrecta: q.respuestaCorrecta, opciones: q.opciones })) };
       const result = await api(editor.id ? `/api/docente/evaluaciones/${editor.id}` : '/api/docente/evaluaciones', { method: editor.id ? 'PUT' : 'POST', body });
       editor.id = result.evaluation.id;
       if (publish) await api(`/api/docente/evaluaciones/${editor.id}/publicar`, { method: 'POST', body: {} });

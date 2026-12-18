@@ -47,6 +47,7 @@ function summary(row) {
     opensAt: row.apertura_en,
     closesAt: row.cierre_en,
     minutes: row.duracion_minutos,
+    topic: row.tema || '',
     questionCount: Number(row.preguntas_count || row.question_count || 0),
     curso: 'all'
   };
@@ -220,6 +221,15 @@ async function studentDetail(id, user) {
   };
 }
 
+const TEMAS = ['suma', 'resta', 'multiplicacion', 'division'];
+/** Un NIVEL es de una operación y no lleva tiempo, fechas ni descripción. */
+function levelFields(body, type, current = null) {
+  if (type !== 'NIVEL') return null;
+  const tema = body.tema === undefined ? current?.tema : body.tema;
+  if (!TEMAS.includes(tema)) throw new AppError(400, 'Elige si el nivel es de suma, resta, multiplicación o división');
+  return { tema, minutes: 0, opens: null, closes: null, description: '' };
+}
+
 function validateDates(body, current = null) {
   const opens = body.aperturaEn === undefined ? current?.apertura_en || null : dateValue(body.aperturaEn, 'Apertura');
   const closes = body.cierreEn === undefined ? current?.cierre_en || null : dateValue(body.cierreEn, 'Cierre');
@@ -285,12 +295,13 @@ function router(app) {
     const courseId = body.cursoId || null;
     if (courseId) await assertCourseAccess(courseId, req.user);
     const questions = validateQuestions(body.preguntas);
-    const dates = validateDates(body);
+    const level = levelFields(body, type);
+    const dates = level || validateDates(body);
     const evaluation = await transaction(async client => {
       const inserted = await client.query(
-        `INSERT INTO evaluaciones (curso_id, tipo, titulo, descripcion, duracion_minutos, apertura_en, cierre_en, creado_por)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [courseId, type, title, optionalText(body.descripcion, 'Descripción', 1000), dates.minutes, dates.opens, dates.closes, req.user.id]
+        `INSERT INTO evaluaciones (curso_id, tipo, titulo, descripcion, duracion_minutos, apertura_en, cierre_en, creado_por, tema)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+        [courseId, type, title, level ? '' : optionalText(body.descripcion, 'Descripción', 1000), dates.minutes, dates.opens, dates.closes, req.user.id, level?.tema || null]
       );
       await saveQuestions(client, inserted.rows[0].id, courseId, req.user.id, questions);
       await audit(client, req.user.id, 'CREAR_EVALUACION', 'evaluacion', inserted.rows[0].id, { tipo: type });
@@ -304,19 +315,20 @@ function router(app) {
     if (current.estado !== 'BORRADOR') throw new AppError(409, 'Solo se editan las evaluaciones en borrador');
     const body = req.body || {};
     const questions = validateQuestions(body.preguntas);
-    const dates = validateDates(body, current);
     const courseId = body.cursoId === undefined ? current.curso_id : body.cursoId || null;
     const type = body.tipo === undefined ? current.tipo : body.tipo === 'NIVEL' ? 'NIVEL' : 'EXAMEN';
+    const level = levelFields(body, type, current);
+    const dates = level || validateDates(body, current);
     if (courseId) await assertCourseAccess(courseId, req.user);
     await transaction(async client => {
       await client.query(
         `UPDATE evaluaciones SET curso_id = $2, tipo = $3, titulo = $4, descripcion = $5, duracion_minutos = $6,
-           apertura_en = $7, cierre_en = $8, actualizado_en = NOW() WHERE id = $1`,
-        [current.id, courseId, type, required(body.titulo, 'Título', 140), optionalText(body.descripcion, 'Descripción', 1000), dates.minutes, dates.opens, dates.closes]
+           apertura_en = $7, cierre_en = $8, tema = $9, actualizado_en = NOW() WHERE id = $1`,
+        [current.id, courseId, type, required(body.titulo, 'Título', 140), level ? '' : optionalText(body.descripcion, 'Descripción', 1000), dates.minutes, dates.opens, dates.closes, level?.tema || null]
       );
       await client.query('DELETE FROM evaluacion_preguntas WHERE evaluacion_id = $1', [current.id]);
       await saveQuestions(client, current.id, courseId, req.user.id, questions);
-      await audit(client, req.user.id, 'EDITAR_EVALUACION', 'evaluacion', current.id, { cursoId, tipo: type });
+      await audit(client, req.user.id, 'EDITAR_EVALUACION', 'evaluacion', current.id, { cursoId: courseId, tipo: type });
     });
     res.json({ evaluation: await teacherDetail(current.id, req.user) });
   }));
@@ -365,9 +377,9 @@ function router(app) {
     if (targetCourseId) await assertCourseAccess(targetCourseId, req.user);
     const copy = await transaction(async client => {
       const inserted = await client.query(
-        `INSERT INTO evaluaciones (curso_id, tipo, titulo, descripcion, duracion_minutos, creado_por, duplicado_de)
-         VALUES ($1, $2, $3, $4, 0, $5, $6) RETURNING *`,
-        [targetCourseId, source.type, `Copia de ${source.title}`.slice(0, 140), source.description, req.user.id, source.id]
+        `INSERT INTO evaluaciones (curso_id, tipo, titulo, descripcion, duracion_minutos, creado_por, duplicado_de, tema)
+         VALUES ($1, $2, $3, $4, 0, $5, $6, $7) RETURNING *`,
+        [targetCourseId, source.type, `Copia de ${source.title}`.slice(0, 140), source.description, req.user.id, source.id, source.topic || null]
       );
       await saveQuestions(client, inserted.rows[0].id, targetCourseId, req.user.id, validateQuestions(source.questions));
       await audit(client, req.user.id, 'DUPLICAR_EVALUACION', 'evaluacion', inserted.rows[0].id, { origen: source.id });

@@ -125,6 +125,7 @@ CREATE TABLE evaluaciones (
   tipo           tipo_evaluacion NOT NULL,
   titulo         VARCHAR(140) NOT NULL,
   descripcion    TEXT NOT NULL DEFAULT '',
+  tema           TEXT,
   duracion_minutos INTEGER NOT NULL DEFAULT 0 CHECK (duracion_minutos >= 0 AND duracion_minutos <= 180),
   estado         estado_evaluacion NOT NULL DEFAULT 'BORRADOR',
   apertura_en    TIMESTAMPTZ,

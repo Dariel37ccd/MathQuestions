@@ -472,11 +472,11 @@ let levelsAt = 0;
 async function refreshLevels(force = false) {
   if (!force && Date.now() - levelsAt < 20000) return;
   levelsAt = Date.now();
-  try { applyCustomLevels(await Store.listLevels()); } catch (e) { /* se queda con lo que había */ }
+  try { S.teacherLevels = (await Store.listLevels()) || []; } catch (e) { S.teacherLevels = S.teacherLevels || []; }
 }
 
 async function renderLobby() {
-  await refreshLevels();
+  await refreshLevels(true);
   if (!S.guest) { try { S.courses = await Store.listMyCourses(); } catch (e) { S.courses = S.courses || []; } }
   const el = $('#screen-lobby');
   const nav = S.guest ? NAV.filter(n => n.id !== 'cursos') : NAV;
@@ -540,7 +540,8 @@ async function lobbyPruebas() {
   const body = $('#lobby-body');
   if (S.guest) { body.innerHTML = `<p class="empty">🔒 Las pruebas del profesor son solo para estudiantes con cuenta.<br>Sal y entra con tu correo del colegio.</p>`; return; }
   body.innerHTML = '<p class="empty">Buscando pruebas…</p>';
-  const [exams, results] = await Promise.all([Store.listExams(), Store.myResults()]);
+  const [allExams, results] = await Promise.all([Store.listExams(), Store.myResults()]);
+  const exams = allExams.filter(e => e.type !== 'NIVEL');
   if (!exams.length) { body.innerHTML = '<p class="empty">📭 Tu profesor aún no ha publicado pruebas para tus cursos.</p>'; return; }
   body.innerHTML = `<div class="exam-list">${exams.map(exam => {
     const result = results.find(item => item.examId === exam.id);
@@ -634,7 +635,7 @@ function lobbyLogros() {
    3. PÁGINA DE TEMA (como la página de una simulación PhET)
 ============================================================ */
 async function renderTopic(id) {
-  await refreshLevels();
+  await refreshLevels(true);
   const t = topicById(id); S.topic = t;
   const el = $('#screen-topic');
   el.innerHTML = `${topbar(NAV, '')}
@@ -655,6 +656,11 @@ async function renderTopic(id) {
           <span class="lv-stars" aria-label="${s} estrellas">${[1, 2, 3].map(i => i <= s ? '★' : '☆').join('')}</span>
           <button class="btn ${open ? 'btn-primary' : 'btn-ghost'} btn-sm" data-lv="${l.id}" ${open ? '' : 'disabled'}>${open ? (s ? 'Repetir' : 'Jugar') : '🔒'}</button></li>`;
       }).join('')}</ol>
+      ${(S.teacherLevels || []).filter(l => l.topic === t.id).length ? `<h2 class="sec-title">👩‍🏫 Niveles de tu profesor</h2>
+      <ol class="levels">${(S.teacherLevels || []).filter(l => l.topic === t.id).map((l, idx) => `<li class="level"><span class="lv-n">${idx + 1}</span>
+        <div class="lv-info"><b>${esc(l.title)}</b>${l.courseName ? `<span class="chip st-t">${esc(l.courseName)}</span>` : ''}</div>
+        <span class="lv-stars">${l.percentage == null ? '' : `${Math.round(l.percentage)}%`}</span>
+        <button class="btn btn-primary btn-sm" data-teacher-level="${esc(l.id)}">${l.percentage == null ? 'Jugar' : 'Repetir'}</button></li>`).join('')}</ol>` : ''}
       ${Object.keys((S.progress[t.id] && S.progress[t.id].stars) || {}).length ? `<div class="cta-center"><button class="btn btn-ghost" id="reset-topic">🧹 Borrar mi progreso de ${esc(t.name)} y practicar de nuevo</button></div>` : ''}
       ${quote(1)}
     </div>`;
@@ -664,6 +670,15 @@ async function renderTopic(id) {
   $$('[data-nav]', el).forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.nav; renderLobby(); }));
   $('#crumb').addEventListener('click', () => { S.tab = 'temas'; renderLobby(); });
   $('#class-btn').addEventListener('click', () => renderTutorial(t, () => renderTopic(id)));
+  $$('[data-teacher-level]', el).forEach(b => b.addEventListener('click', async () => {
+    const level = S.teacherLevels.find(l => l.id === b.dataset.teacherLevel);
+    if (S.guest) { toast('Entra con tu cuenta para jugar los niveles de tu profesor'); return; }
+    b.disabled = true; Sound.play('click');
+    const r = await Store.startExamAttempt(level.id);
+    b.disabled = false;
+    if (!r.ok) { toast(r.error); return; }
+    startExam({ id: level.id, title: level.title, minutes: 0, isLevel: true, topicId: t.id }, r);
+  }));
   $$('[data-lv]', el).forEach(b => b.addEventListener('click', () => {
     Sound.play('click');
     const lv = t.levels.find(l => l.id === +b.dataset.lv);
@@ -972,17 +987,25 @@ function startExam(exam, attempt) {
     mode: 'exam', exam, intentoId: attempt.intentoId, qs: questions, i: 0,
     answers: new Map(), violations: 0, selected: null, deadline, t0: startedAt, done: false
   };
-  Kiosk.enter(reason => {
+  if (!exam.isLevel) Kiosk.enter(reason => {
     ss.violations++;
     toast(`Falta ${ss.violations} de ${CFG.EXAM_MAX_VIOLATIONS}`);
     if (ss.violations >= CFG.EXAM_MAX_VIOLATIONS) finishExam(true, false);
   });
   const el = $('#screen-play');
-  el.innerHTML = `<header class="play-top"><span class="pill">📝 ${esc(exam.title)}</span>
-      <div class="pbar"><div id="pfill"></div></div><span class="pill" id="e-count"></span><span class="pill timer" id="e-timer"></span></header>
+  el.innerHTML = `<header class="play-top">${exam.isLevel ? '<button class="btn btn-ghost btn-sm" id="lv-quit" aria-label="Salir del nivel">✕</button>' : ''}<span class="pill">${exam.isLevel ? '⭐' : '📝'} ${esc(exam.title)}</span>
+      <div class="pbar"><div id="pfill"></div></div><span class="pill" id="e-count"></span>${exam.isLevel ? '' : '<span class="pill timer" id="e-timer"></span>'}</header>
     <section class="play-grid exam"><div class="qcard" id="qcard"><p class="qtext" id="qtext"></p><div class="qvis"><div class="eq" id="qeq"></div></div>
       <div class="options" id="options"></div><div class="qfoot"><button class="btn btn-primary btn-lg" id="qnext" disabled>Siguiente →</button></div></div></section>`;
   $('#qnext').addEventListener('click', examNext);
+  if (exam.isLevel) {
+    $('#lv-quit').addEventListener('click', () => {
+      const m = modal(`<h2>¿Salir del nivel?</h2><p>Perderás lo que llevas en este nivel.</p><div class="modal-actions"><button class="btn btn-ghost" id="k-no">Seguir jugando</button><button class="btn btn-primary" id="k-yes">Salir</button></div>`);
+      $('#k-no').addEventListener('click', m.close);
+      $('#k-yes').addEventListener('click', () => { m.close(); ss.done = true; renderTopic(exam.topicId); });
+    });
+    show('play'); showExamQuestion(); return;
+  }
   const tick = () => {
     if (!deadline) { $('#e-timer').textContent = `⏱ ${fmtTime(Math.round((Date.now() - ss.t0) / 1000))}`; return; }
     const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
@@ -1044,6 +1067,17 @@ async function finishExam(auto, timeout) {
   }
   const result = submitted.result;
   const good = result.percentage >= 70;
+  if (ss.exam.isLevel) {
+    el.innerHTML = `<section class="result exam-result"><h1>${good ? '¡Nivel superado!' : '¡Sigue practicando!'}</h1>
+      <div id="r-mascot" class="r-mascot"></div>
+      <div class="stat-grid"><div class="stat good"><span class="stat-ic">✅</span><b>${result.correct}</b><small>Correctas de ${result.total}</small></div><div class="stat bad"><span class="stat-ic">❌</span><b>${result.total - result.correct}</b><small>Por repasar</small></div></div>
+      <div class="r-actions"><button class="btn btn-ghost btn-lg" id="r-again">Jugar otra vez</button><button class="btn btn-primary btn-lg" id="r-home">Volver al tema</button></div></section>`;
+    const m = Mascot.mount($('#r-mascot')); m.mood(good ? 'cheer' : 'think'); m.say(good ? '¡Muy bien hecho!' : '¡Tú puedes, inténtalo otra vez!');
+    speak(good ? 'fin_bien' : 'fin_reintenta');
+    $('#r-home').addEventListener('click', () => renderTopic(ss.exam.topicId));
+    $('#r-again').addEventListener('click', () => renderTopic(ss.exam.topicId));
+    levelsAt = 0; show('result'); return;
+  }
   el.innerHTML = `<section class="result exam-result"><h1>Prueba entregada</h1>
     <div class="grade-badge ${good ? 'ok' : 'low'}" aria-label="Calificación final"><small>Calificación final</small><b>${result.grade.toFixed(1)}</b><span>sobre 10 · ${result.percentage}%</span></div>
     <div id="r-mascot" class="r-mascot"></div>
@@ -1069,7 +1103,7 @@ window.addEventListener('mq:logout', () => {
 });
 Sound.init();
 refreshLevels();
-renderSplash();
+if (new URLSearchParams(location.search).has('inicio')) { history.replaceState(null, '', location.pathname); renderWelcome(); } else renderSplash();
 
 /* Señal de "estoy conectado" para que el profesor vea quién está en línea. */
 setInterval(() => {

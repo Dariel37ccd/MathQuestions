@@ -137,7 +137,7 @@ app.use((error, req, res, next) => {
     return res.status(413).json({ error: 'El archivo supera el tamaño permitido' });
   }
   if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON no válido' });
-  console.error(`[${req.method} ${req.path}]`, error.code || error.name || 'ERROR');
+  console.error(`[${req.method} ${req.path}]`, error.code || error.name || 'ERROR', process.env.MQ_DEBUG ? error.stack : '');
   const body = publicError(error);
   res.status(error.status || 500).json(body);
 });
@@ -161,6 +161,7 @@ async function ensureSchema() {
     await pool.query('CREATE INDEX IF NOT EXISTS idx_intentos_limpieza ON intentos (iniciado_en)');
     await pool.query('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultima_actividad TIMESTAMPTZ');
     await pool.query('ALTER TABLE preguntas ADD COLUMN IF NOT EXISTS visual TEXT');
+    await pool.query('ALTER TABLE evaluaciones ADD COLUMN IF NOT EXISTS tema TEXT');
     // Estudiantes que quedaron esperando activación con la versión anterior.
     await pool.query(`UPDATE usuarios u SET estado = 'ACTIVA', verificado_en = NOW()
       WHERE u.estado = 'PENDIENTE' AND u.eliminado_en IS NULL
