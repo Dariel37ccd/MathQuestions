@@ -211,7 +211,16 @@ const Store = (() => {
     return api(`/estudiante/intentos/${encodeURIComponent(intentoId)}/entregar`, 'POST', { respuestas });
   }
 
+  async function guestLevel(id) {
+    return api(`/niveles/${encodeURIComponent(id)}/jugar`);
+  }
+
+  async function gradeGuestLevel(id, respuestas) {
+    return api(`/niveles/${encodeURIComponent(id)}/corregir`, 'POST', { respuestas });
+  }
+
   return {
+    guestLevelPlay: guestLevel, gradeGuestLevel,
     registerStudent, authStudent, authTeacher, logout, changePassword,
     listMyCourses, browseCourses, findCourseByCode, joinCourse, leaveCourse,
     saveProgress, loadProgress, listLevels, listExams, myResults,

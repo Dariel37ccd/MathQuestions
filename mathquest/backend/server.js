@@ -16,6 +16,7 @@ const support = require('./src/support');
 const admin = require('./src/admin');
 const grades = require('./src/grades');
 const studentCompat = require('./src/student-compat');
+const publicLevels = require('./src/public-levels');
 const setup = require('./src/setup');
 const { createSession, publicUser, roleForEmail } = require('./src/auth-service');
 const { hashPassword, sha256, passwordProblem } = require('./src/security');
@@ -122,6 +123,9 @@ app.post('/api/auth/restablecer-temporal', limiters.registration, async (req, re
 
 // Primera configuración del administrador (solo si SETUP_TOKEN existe y aún no hay administrador activo)
 setup.router(app);
+
+// Niveles del profesor: también los ven los invitados (sin cuenta)
+publicLevels.router(app);
 
 app.use('/api', requireAuth, requirePasswordReady);
 courses.router(app);

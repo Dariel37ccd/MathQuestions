@@ -329,7 +329,7 @@ function guestNotice() {
   const m = modal(`
     <div class="modal-icon">🎈</div><h2>Entrar como invitado</h2>
     <p>Podrás jugar y practicar de inmediato.</p>
-    <p class="warn-box"><b>Tu progreso no se guardará.</b> Si cierras la página, empezarás de nuevo. Tampoco podrás hacer pruebas del profesor.</p>
+    <p class="warn-box"><b>Tu progreso no se guardará.</b> Si cierras la página, empezarás de nuevo. Podrás jugar los niveles generales de tu profesor, pero no sus pruebas.</p>
     ${sayBtn('rol_invitado')}
     <div class="modal-actions"><button class="btn btn-ghost" id="g-no">Volver</button><button class="btn btn-primary" id="g-ok">Entendido, ¡a jugar!</button></div>`);
   bindSay(m.el); speak('rol_invitado');
@@ -672,12 +672,16 @@ async function renderTopic(id) {
   $('#class-btn').addEventListener('click', () => renderTutorial(t, () => renderTopic(id)));
   $$('[data-teacher-level]', el).forEach(b => b.addEventListener('click', async () => {
     const level = S.teacherLevels.find(l => l.id === b.dataset.teacherLevel);
-    if (S.guest) { toast('Entra con tu cuenta para jugar los niveles de tu profesor'); return; }
     b.disabled = true; Sound.play('click');
-    const r = await Store.startExamAttempt(level.id);
+    let r;
+    if (S.guest) {
+      // Invitado: se juega sin guardar nada
+      const g = await Store.guestLevelPlay(level.id);
+      r = g.ok ? { ok: true, intentoId: null, startedAt: new Date().toISOString(), evaluation: { questions: g.questions, minutes: 0 } } : g;
+    } else r = await Store.startExamAttempt(level.id);
     b.disabled = false;
     if (!r.ok) { toast(r.error); return; }
-    startExam({ id: level.id, title: level.title, minutes: 0, isLevel: true, topicId: t.id }, r);
+    startExam({ id: level.id, title: level.title, minutes: 0, isLevel: true, topicId: t.id, guest: S.guest }, r);
   }));
   $$('[data-lv]', el).forEach(b => b.addEventListener('click', () => {
     Sound.play('click');
@@ -1058,7 +1062,7 @@ async function finishExam(auto, timeout) {
   clearInterval(ss.timer); Kiosk.exit(); $('#modal-root').innerHTML = '';
   const seconds = ss.exam.minutes > 0 ? Math.min(Math.max(0, Math.round((Date.now() - ss.t0) / 1000)), ss.exam.minutes * 60) : Math.max(0, Math.round((Date.now() - ss.t0) / 1000));
   const respuestas = ss.qs.map(question => ss.answers.get(question.id) || { preguntaId: question.id });
-  const submitted = await Store.submitExamAttempt(ss.intentoId, respuestas);
+  const submitted = ss.exam.guest ? await Store.gradeGuestLevel(ss.exam.id, respuestas) : await Store.submitExamAttempt(ss.intentoId, respuestas);
   const el = $('#screen-result');
   if (!submitted.ok) {
     el.innerHTML = `<section class="result exam-result"><h1>No se pudo entregar</h1><div class="notice">${esc(submitted.error)}</div><p>Vuelve a “Pruebas” para ver si quedó registrada. Si el tiempo terminó, consulta con tu profesor.</p><div class="r-actions"><button class="btn btn-primary btn-lg" id="r-home">Volver a pruebas</button></div></section>`;

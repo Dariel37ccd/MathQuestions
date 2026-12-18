@@ -527,5 +527,15 @@ test('17. Un nivel lleva operación, sin tiempo ni descripción, y el estudiante
   const lr = await est.get('/api/niveles');
   const levels = lr.data.levels;
   assert.ok(levels.some(l => l.id === id && l.topic === 'suma'));
+  // invitado (sin cuenta): ve el nivel general, no recibe la respuesta correcta y se corrige sin guardar
+  const guest = new Client();
+  assert.ok((await guest.get('/api/niveles')).data.levels.some(l => l.id === id));
+  const play = await guest.get(`/api/niveles/${id}/jugar`);
+  assert.equal(play.status, 200);
+  assert.equal(JSON.stringify(play.data).includes('respuesta'), false);
+  const q = play.data.questions[0];
+  const right = q.opciones.find(o => o.texto === '2');
+  const graded = await guest.post(`/api/niveles/${id}/corregir`, { respuestas: [{ preguntaId: q.id, opcionId: right.id }] });
+  assert.equal(graded.data.result.correct, 1);
 });
 
