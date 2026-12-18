@@ -27,8 +27,7 @@ function router(app) {
   // El administrador crea la cuenta completa: queda activa al instante.
   app.post('/api/admin/cuentas', requireMinRole('ADMINISTRADOR'), asyncHandler(async (req, res) => {
     const email = required(req.body?.email, 'Correo', 254).toLowerCase();
-    const nombres = required(req.body?.nombres, 'Nombres', 80);
-    const apellidos = required(req.body?.apellidos, 'Apellidos', 80);
+    const { nombres, apellidos } = require('./names').namesFromEmail(email);
     const role = 'DOCENTE'; // por aquí solo se crean profesores; los estudiantes se registran en el juego
     if (!validInstitutionalEmail(email, config.domain)) throw new AppError(400, 'Correo institucional no válido');
     const problem = passwordProblem(req.body?.clave, true);

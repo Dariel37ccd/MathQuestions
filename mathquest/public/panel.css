@@ -156,3 +156,21 @@ td code{background:var(--sand-2);padding:2px 6px;border-radius:6px;font-size:12p
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .warn-box{background:var(--amber-soft);border-color:var(--amber)}
+
+/* Editor de preguntas con frutas y vista previa */
+.doc-page{background:#fff;border:1px solid #cfc7b8;border-radius:6px;box-shadow:0 2px 8px rgba(74,44,23,.15);padding:18px 22px;font-family:Calibri,Arial,sans-serif;max-width:460px;margin:10px 0 14px}
+.doc-line{padding:2px 0;color:#222}.doc-line.q{font-weight:700;color:#b91c1c}.doc-line.f{color:#047857;font-style:italic}.doc-line.r{font-weight:700}.doc-gap{height:12px}
+.preview-card{background:linear-gradient(#fff9e8,#fff3d4);border:2px solid #e9d9a8;border-radius:18px;padding:18px;text-align:center;margin:10px 0}
+.preview-card.small-card{margin-top:12px;padding:12px;transform-origin:top}
+.pv-title{font-weight:800;font-size:1.2rem;margin:0 0 8px;color:#4a2c17}
+.pv-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.pv-opt{border:2px solid #d9c7a3;border-bottom-width:5px;background:#fff;border-radius:14px;padding:10px;font-size:1.3rem;cursor:default}
+.pv-opt.correct{border-color:#16a34a;background:#dcfce7}.pv-ok{color:#15803d;font-weight:900}
+.mode-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.mode-label{font-weight:800}
+.mode-pick{display:inline-flex;align-items:center;gap:6px;border:2px solid var(--line);border-radius:12px;padding:8px 12px;cursor:pointer;font-weight:800;margin:0}
+.mode-pick.on{border-color:var(--green-d);background:#ecfdf3}.mode-pick input{width:auto;margin:0}
+.opt-edit{display:flex;align-items:center;gap:8px}.opt-edit input[type=radio]{width:22px;height:22px;flex:none}.opt-edit input[type=text],.opt-edit input:not([type]){flex:1}
+.dt-row{display:flex;gap:6px}.dt-row input:first-child{flex:1;min-width:0}.dt-pick{width:46px!important;flex:none;padding:6px!important}
+small.bad{color:#b91c1c;font-weight:700}
+label.check{display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:700}label.check input{width:auto;margin:0}
+.dt-pick{width:54px!important}

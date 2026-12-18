@@ -27,12 +27,7 @@ async function adminAlreadyActive(client = { query }) {
   return r.rowCount > 0;
 }
 
-/** "cuenca.dariel3937@..." -> { apellidos: "Cuenca", nombres: "Dariel" } */
-function namesFromEmail(email) {
-  const [last = 'Administrador', first = 'MathQuest'] = email.split('@')[0].replace(/[0-9]+/g, '').split('.');
-  const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
-  return { apellidos: cap(last) || 'Administrador', nombres: cap(first) || 'MathQuest' };
-}
+const { namesFromEmail } = require('./names');
 
 function router(app) {
   app.get('/api/setup/estado', asyncHandler(async (req, res) => {

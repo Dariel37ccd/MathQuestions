@@ -56,8 +56,8 @@ async function validateMode(body, current = null) {
   let hash = current?.clave_hash || null;
   if (mode === 'CLAVE') {
     if (password !== undefined && password !== '') {
-      if (typeof password !== 'string' || password.length < 4 || Buffer.byteLength(password) > 72) {
-        throw new AppError(400, 'La clave del curso debe tener entre 4 y 72 bytes');
+      if (typeof password !== 'string' || !/^[A-Za-z0-9]{1,4}$/.test(password)) {
+        throw new AppError(400, 'La contraseña del curso puede tener como máximo 4 letras o números');
       }
       hash = await hashPassword(password);
     } else if (!hash) throw new AppError(400, 'Escribe la clave del curso');
@@ -101,7 +101,7 @@ function router(app) {
        FROM cursos c LEFT JOIN curso_docentes cd ON cd.curso_id = c.id
        LEFT JOIN usuarios u ON u.id = cd.usuario_id
        LEFT JOIN matriculas propia ON propia.curso_id = c.id AND propia.estudiante_id = $1
-       WHERE c.eliminado_en IS NULL AND c.matricula_abierta = TRUE AND c.publico = TRUE
+       WHERE c.eliminado_en IS NULL AND c.matricula_abierta = TRUE AND c.archivado_en IS NULL
          AND ($2 = '' OR c.nombre ILIKE '%' || $2 || '%')
        GROUP BY c.id ORDER BY c.nombre LIMIT 100`,
       [req.user.id, search]
@@ -126,10 +126,11 @@ function router(app) {
     // Solo las cuentas de ESTUDIANTE se matriculan: así un docente nunca queda como "alumno"
     // de otro docente (lo que permitiría restablecerle la clave).
     if (req.user.role !== 'ESTUDIANTE') throw new AppError(403, 'Solo los estudiantes se matriculan en cursos');
-    const code = required(req.body?.codigo, 'Código', 12).toUpperCase();
     const password = req.body?.clave || '';
-    const course = await query('SELECT * FROM cursos WHERE codigo = $1 AND eliminado_en IS NULL', [code]).then(r => r.rows[0]);
-    if (!course) throw new AppError(404, 'No encontramos un curso con ese código');
+    const course = req.body?.cursoId
+      ? await query('SELECT * FROM cursos WHERE id::text = $1 AND eliminado_en IS NULL', [String(req.body.cursoId)]).then(r => r.rows[0])
+      : await query('SELECT * FROM cursos WHERE codigo = $1 AND eliminado_en IS NULL', [required(req.body?.codigo, 'Curso', 12).toUpperCase()]).then(r => r.rows[0]);
+    if (!course) throw new AppError(404, 'No encontramos ese curso');
     if (!course.matricula_abierta) throw new AppError(403, 'La matrícula de este curso está cerrada');
     const existing = await query('SELECT * FROM matriculas WHERE curso_id = $1 AND estudiante_id = $2', [course.id, req.user.id]).then(r => r.rows[0]);
     if (existing?.estado === 'ACTIVA') return res.json({ enrolled: true, course: courseView(course, { enrolled: true }) });
@@ -137,7 +138,7 @@ function router(app) {
     if (existing?.estado === 'PENDIENTE') return res.json({ enrolled: false, pending: true, message: 'Tu solicitud está pendiente de aprobación' });
     if (course.modo_matricula === 'CLAVE') {
       if (typeof password !== 'string' || !await verifyPassword(password, course.clave_hash)) {
-        throw new AppError(401, 'La clave del curso no es correcta');
+        throw new AppError(403, 'La contraseña del curso no es correcta');
       }
     }
     const status = course.modo_matricula === 'APROBACION' ? 'PENDIENTE' : 'ACTIVA';
@@ -206,7 +207,8 @@ function router(app) {
 
   app.delete('/api/cursos/:id', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
     const course = await assertCourseAccess(req.params.id, req.user);
-    if (req.body?.confirmacion !== course.codigo) throw new AppError(400, 'La confirmación no coincide con el código del curso');
+    const typed = String(req.body?.confirmacion ?? '').trim().toLowerCase();
+    if (typed !== course.codigo.toLowerCase() && typed !== course.nombre.trim().toLowerCase()) throw new AppError(400, 'Escribe el nombre del curso tal como aparece para confirmar');
     await transaction(async client => {
       await client.query('UPDATE cursos SET eliminado_en = NOW(), matricula_abierta = FALSE WHERE id = $1', [course.id]);
       await audit(client, req.user.id, 'ELIMINAR_CURSO', 'curso', course.id, { codigo: course.codigo });

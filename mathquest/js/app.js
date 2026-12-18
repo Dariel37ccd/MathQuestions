@@ -355,7 +355,7 @@ function renderStudentLogin() {
         <div class="tabs"><button type="button" class="${!registering ? 'active' : ''}" data-login-mode="login">Entrar</button><button type="button" class="${registering ? 'active' : ''}" data-login-mode="registro">Crear cuenta</button></div>
         <label>Correo institucional<input id="s-email" type="email" autocomplete="username" placeholder="nombre@${esc(CFG.INSTITUTION_DOMAIN)}" required></label>
         <label>Contraseña<input id="s-pass" type="password" autocomplete="${registering ? 'new-password' : 'current-password'}" minlength="4" placeholder="${registering ? 'Mínimo 4 caracteres' : 'Tu contraseña'}" required></label>
-        ${registering ? `<div class="row2"><label>Nombre<input id="s-nombre" maxlength="80" autocomplete="given-name" placeholder="Tu nombre" required></label><label>Apellido<input id="s-apellido" maxlength="80" autocomplete="family-name" placeholder="Tu apellido" required></label></div><p class="hint">Al crear tu cuenta ya puedes entrar. Guarda bien tu contraseña.</p>` : '<p class="hint">Entra directo a practicar. Después puedes unirte a los cursos de tus profesores en <b>Mis cursos</b>.</p>'}
+        ${registering ? `<p class="hint">Tu nombre sale de tu correo (apellido.nombre). Al crear tu cuenta ya puedes entrar. Guarda bien tu contraseña.</p>` : '<p class="hint">Entra directo a practicar. Después puedes unirte a los cursos de tus profesores en <b>Mis cursos</b>.</p>'}
         <p class="form-error" id="s-err" role="alert"></p>
         <button class="btn btn-primary btn-lg" type="submit" id="s-go">${registering ? 'Crear mi cuenta' : '¡Entrar!'}</button>
       </form></div>
@@ -366,10 +366,9 @@ function renderStudentLogin() {
   $('#f-student').addEventListener('submit', async e => {
     e.preventDefault();
     const v = id => { const el = $(id); return el ? el.value.trim() : ''; };
-    const data = { email: v('#s-email'), password: $('#s-pass').value, nombre: v('#s-nombre'), apellido: v('#s-apellido') };
+    const data = { email: v('#s-email'), password: $('#s-pass').value };
     const err = $('#s-err');
     if (!data.email || !data.password) { err.textContent = 'Escribe tu correo y tu contraseña.'; return; }
-    if (S.loginMode === 'registro' && (!data.nombre || !data.apellido)) { err.textContent = 'Escribe tu nombre y apellido.'; return; }
     err.textContent = ''; $('#s-go').disabled = true; $('#s-go').textContent = S.loginMode === 'registro' ? 'Registrando…' : 'Entrando…';
     if (S.loginMode === 'registro') {
       const r = await Store.registerStudent(data);
@@ -552,84 +551,76 @@ async function lobbyPruebas() {
 }
 const fmtTime = sec => (sec == null ? '—' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
 
-/* ---------- Mis cursos: unirse por código, explorar cursos libres ---------- */
+/* ---------- Mis cursos: buscar el curso por su nombre y unirse ---------- */
 async function lobbyCursos() {
   const body = $('#lobby-body');
   body.innerHTML = '<p class="empty">Cargando cursos…</p>';
-  const [mine, browse] = await Promise.all([Store.listMyCourses(), Store.browseCourses(S.user.email)]);
+  const mine = await Store.listMyCourses();
   S.courses = mine;
-  const open = browse.filter(c => c.access === 'open' && !c.enrolled);
   body.innerHTML = `
     <div class="courses-hero">
       <h1>Mis cursos</h1>
-      <p class="t-lead">Practicas lo que quieras aunque no tengas ningún curso. Aquí te unes a los de tus profesores y ves sus pruebas.</p>
+      <p class="t-lead">Practicas lo que quieras aunque no tengas ningún curso. Aquí buscas el curso de tu profesor y te unes.</p>
       <form class="join-card" id="f-join" novalidate>
-        <h3>🔑 Unirme con un código</h3>
-        <div class="row2">
-          <label>Código del curso<input id="j-code" maxlength="10" placeholder="Ej. K7M2QF" autocomplete="off" style="text-transform:uppercase"></label>
-          <label class="hidden" id="j-pass-wrap">Clave del curso<input id="j-pass" type="password" placeholder="La que dio tu profe"></label>
-        </div>
-        <p class="hint" id="j-found"></p>
+        <h3>🔎 Buscar mi curso por nombre</h3>
+        <label>Nombre del curso<input id="j-name" maxlength="60" placeholder="Ej. Tercero B" autocomplete="off"></label>
         <p class="form-error" id="j-err" role="alert"></p>
-        <button class="btn btn-primary" id="j-go" type="submit">Buscar y unirme</button>
+        <div id="j-results"></div>
       </form>
     </div>
     <h2 class="sec-title">Cursos en los que estás (${mine.length})</h2>
-    ${mine.length ? `<div class="course-grid">${mine.map(c => courseCard(c, true)).join('')}</div>` : '<p class="empty">Aún no te uniste a ningún curso. Pídele a tu profesor el código.</p>'}
-    ${open.length ? `<h2 class="sec-title">Cursos libres para unirte (${open.length})</h2>
-      <p class="hint">Estos profesores no pidieron clave: entras de una.</p>
-      <div class="course-grid">${open.map(c => courseCard(c, false)).join('')}</div>` : ''}`;
-  bindCourseCards(body, mine, open);
+    ${mine.length ? `<div class="course-grid">${mine.map(c => courseCard(c, true)).join('')}</div>` : '<p class="empty">Aún no te uniste a ningún curso. Escribe arriba el nombre del curso de tu profesor.</p>'}`;
+  bindCourseCards(body);
 
-  let pending = null;   // curso encontrado por código
-  const passWrap = $('#j-pass-wrap');
-  $('#f-join').addEventListener('submit', async e => {
-    e.preventDefault();
-    const err = $('#j-err'), found = $('#j-found');
-    err.textContent = '';
-    const code = $('#j-code').value.trim();
-    if (!pending) {
-      const r = await Store.findCourseByCode(code);
-      if (!r.ok) { err.textContent = r.error; found.textContent = ''; return; }
-      pending = r.course;
-      found.textContent = `Encontré “${pending.name}”${pending.teacherName ? ' · ' + pending.teacherName : ''}` + (pending.needsPassword ? ' · pide clave 🔒' : ' · es libre ✅');
-      passWrap.classList.toggle('hidden', !pending.needsPassword);
-      $('#j-go').textContent = pending.needsPassword ? 'Unirme (verificar clave)' : '¡Unirme!';
-      if (!pending.needsPassword) { await doJoin(); }
-      else $('#j-pass').focus();
-      return;
-    }
-    await doJoin();
-  });
-  async function doJoin() {
-    const err = $('#j-err');
-    $('#j-go').disabled = true;
-    const r = await Store.joinCourse(pending.code || $('#j-code').value, $('#j-pass').value);
-    $('#j-go').disabled = false;
-    if (!r.ok) { err.textContent = r.error; return; }
-    pending = null; $('#j-code').value = ''; $('#j-pass').value = ''; $('#j-found').textContent = ''; $('#j-go').textContent = 'Buscar y unirme';
-    toast(r.pending ? '⏳ Solicitud enviada. Tu profesor debe aprobarla.' : `✅ Te uniste a “${r.course.name}”`);
+  const results = $('#j-results');
+  let timer = null, seq = 0;
+  const search = async () => {
+    const q = $('#j-name').value.trim();
+    const mySeq = ++seq;
+    if (q.length < 2) { results.innerHTML = '<p class="hint">Escribe al menos 2 letras del nombre.</p>'; return; }
+    const found = (await Store.browseCourses(q)).filter(c => !c.enrolled);
+    if (mySeq !== seq) return;
+    results.innerHTML = found.length
+      ? `<div class="course-grid">${found.map(c => courseCard(c, false)).join('')}</div>`
+      : '<p class="hint">No encontré ese curso. Revisa cómo se escribe o pregúntale a tu profesor.</p>';
+    $$('[data-open-join]', results).forEach(b => b.addEventListener('click', () => {
+      const course = found.find(c => String(c.id) === b.dataset.openJoin);
+      if (course.access === 'pass') askCoursePassword(course); else doJoin(course, '');
+    }));
+  };
+  $('#j-name').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 300); });
+  $('#f-join').addEventListener('submit', e => { e.preventDefault(); search(); });
+  search();
+
+  function askCoursePassword(course) {
+    const m = modal(`<div class="modal-icon">🔑</div><h2>${esc(course.name)}</h2><p>Escribe la contraseña que te dio tu profesor (hasta 4 letras o números).</p>
+      <input id="cp-pass" maxlength="4" autocomplete="off" style="font-size:1.6rem;text-align:center;letter-spacing:6px;max-width:180px"><p class="form-error" id="cp-err" role="alert"></p>
+      <div class="modal-actions"><button class="btn btn-ghost" id="cp-no">Cancelar</button><button class="btn btn-primary" id="cp-go">Unirme</button></div>`);
+    $('#cp-no').addEventListener('click', m.close);
+    $('#cp-pass').focus();
+    const go = async () => { const r = await doJoin(course, $('#cp-pass').value, true); if (r && !r.ok) $('#cp-err').textContent = r.error; else if (r) m.close(); };
+    $('#cp-go').addEventListener('click', go);
+    $('#cp-pass').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  }
+  async function doJoin(course, password, inModal = false) {
+    const r = await Store.joinCourse(course.id, password);
+    if (!r.ok) { if (!inModal) $('#j-err').textContent = r.error; return r; }
+    toast(r.pending ? '⏳ Solicitud enviada. Tu profesor debe aprobarla.' : `✅ Te uniste a “${course.name}”`);
     Sound.play('ok'); lobbyCursos();
+    return r;
   }
 }
 function courseCard(c, enrolled) {
+  const kind = c.access === 'pass' ? 'Con contraseña' : c.access === 'approval' ? 'Con aprobación' : 'Libre';
   return `<article class="course-card ${c.access === 'pass' ? 'locked-course' : ''}">
     <div class="cc-top"><span class="cc-icon">${c.access === 'pass' ? '🔒' : '🌐'}</span><h3>${esc(c.name)}</h3></div>
-    <p class="cc-meta">${c.grade ? esc(c.grade) + ' · ' : ''}${c.access === 'pass' ? 'Con clave' : 'Libre'}${c.teacherName ? ' · 👩‍🏫 ' + esc(c.teacherName) : ''}</p>
-    <code class="cc-code" title="Código para compartir" data-copy="${esc(c.code)}">${esc(c.code)}</code>
+    <p class="cc-meta">${kind}${c.teacherName ? ' · 👩‍🏫 ' + esc(c.teacherName) : ''}</p>
     ${enrolled
       ? `<div class="cc-actions"><button class="btn btn-ghost btn-sm" data-leave="${c.id}">Salir</button></div>`
-      : `<div class="cc-actions"><button class="btn btn-primary btn-sm" data-open-join="${esc(c.code)}">${c.access === 'pass' ? 'Unirme con clave' : 'Unirme'}</button></div>`}</article>`;
+      : `<div class="cc-actions"><button type="button" class="btn btn-primary btn-sm" data-open-join="${esc(c.id)}">${c.access === 'pass' ? 'Unirme con contraseña' : 'Unirme'}</button></div>`}</article>`;
 }
-function bindCourseCards(body, mine, open) {
-  $$('[data-copy]', body).forEach(el => el.addEventListener('click', () => {
-    const v = el.dataset.copy; navigator.clipboard?.writeText(v).then(() => toast('📋 Código ' + v + ' copiado')).catch(() => toast('Código: ' + v));
-  }));
+function bindCourseCards(body) {
   $$('[data-leave]', body).forEach(b => b.addEventListener('click', async () => { await Store.leaveCourse(b.dataset.leave); toast('Saliste del curso'); lobbyCursos(); }));
-  $$('[data-open-join]', body).forEach(b => b.addEventListener('click', () => {
-    $('#j-code').value = b.dataset.openJoin; $('#f-join').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    $('#j-go').click();
-  }));
 }
 
 function lobbyLogros() {
@@ -970,7 +961,7 @@ function examIntro(exam) {
 function startExam(exam, attempt) {
   const evaluation = attempt.evaluation;
   const questions = evaluation.questions.map(question => ({
-    id: question.id, text: question.enunciado, type: question.tipo, options: question.opciones || []
+    id: question.id, text: question.enunciado, type: question.tipo, visual: question.visual || '', options: question.opciones || []
   }));
   const startedAt = new Date(attempt.startedAt).getTime();
   const deadlines = [];
@@ -1009,12 +1000,13 @@ function showExamQuestion() {
   ss.selected = null;
   $('#pfill').style.width = `${ss.i / ss.qs.length * 100}%`;
   $('#e-count').textContent = `${ss.i + 1} / ${ss.qs.length}`;
-  $('#qtext').textContent = question.text;
-  $('#qeq').innerHTML = '';
+  const visual = question.visual && window.MQVisual ? question.visual : '';
+  $('#qtext').textContent = visual ? '¿Cuánto es?' : question.text;
+  $('#qeq').innerHTML = visual ? MQVisual.equationHtml(question.text, visual) : '';
   $('#qnext').disabled = true; $('#qnext').textContent = ss.i === ss.qs.length - 1 ? 'Entregar ✓' : 'Siguiente →';
   const box = $('#options');
   if (question.options.length) {
-    box.innerHTML = question.options.map(option => `<button class="opt" data-option-id="${esc(option.id)}" data-label="${esc(option.etiqueta)}"><b>${esc(option.etiqueta)}.</b> ${esc(option.texto)}</button>`).join('');
+    box.innerHTML = question.options.map(option => `<button class="opt" data-option-id="${esc(option.id)}" data-label="${esc(option.etiqueta)}">${visual ? MQVisual.optionHtml(option.texto, visual) : `<b>${esc(option.etiqueta)}.</b> ${esc(option.texto)}`}</button>`).join('');
     $$('.opt', box).forEach(button => button.addEventListener('click', () => {
       $$('.opt', box).forEach(item => item.classList.remove('picked')); button.classList.add('picked');
       ss.answers.set(question.id, { preguntaId: question.id, opcionId: button.dataset.optionId });

@@ -52,11 +52,51 @@ function summary(row) {
   };
 }
 
+const VISUALS = ['NUMEROS', 'fresa', 'manzana', 'sandia', 'naranja', 'banana'];
+const MAX_VISUAL_NUMBER = 20;
+
+/** Pregunta "de videojuego": el docente solo escribe números; el juego los dibuja como frutas o números. */
+function validateVisualQuestion(item, index, puntos) {
+  const n = index + 1;
+  const visual = String(item.visual);
+  if (!VISUALS.includes(visual)) throw new AppError(400, `Pregunta ${n}: elige frutas o números`);
+  const enunciado = String(item.enunciado ?? '').replace(/[xX*]/g, '×').replace(/[\/:]/g, '÷').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
+  if (!/^\d{1,2}( ?[+\-×÷] ?\d{1,2})*$/.test(enunciado) || !/[+\-×÷]/.test(enunciado)) {
+    throw new AppError(400, `Pregunta ${n}: escribe solo números y signos, por ejemplo 2 + 1`);
+  }
+  if ((enunciado.match(/\d+/g) || []).some(x => Number(x) > MAX_VISUAL_NUMBER)) {
+    throw new AppError(400, `Pregunta ${n}: usa números hasta ${MAX_VISUAL_NUMBER} para que las frutas se vean bien`);
+  }
+  const rawOptions = item.opciones || item.options;
+  if (!Array.isArray(rawOptions) || rawOptions.length !== 4) throw new AppError(400, `Pregunta ${n}: escribe las 4 respuestas (A, B, C y D)`);
+  const byLabel = new Map();
+  for (const option of rawOptions) {
+    const label = String(option?.etiqueta || option?.label || '').toUpperCase();
+    const text = String(option?.texto ?? option?.text ?? '').trim();
+    if (!['A', 'B', 'C', 'D'].includes(label) || byLabel.has(label)) throw new AppError(400, `Pregunta ${n}: opciones no válidas`);
+    if (!/^-?\d{1,3}$/.test(text)) throw new AppError(400, `Pregunta ${n}: la respuesta ${label} debe ser solo un número`);
+    byLabel.set(label, String(Number(text)));
+  }
+  if (new Set(byLabel.values()).size !== 4) throw new AppError(400, `Pregunta ${n}: las 4 respuestas deben ser distintas`);
+  const answer = String(item.respuestaCorrecta || item.correct || '').toUpperCase();
+  if (!byLabel.has(answer)) throw new AppError(400, `Pregunta ${n}: marca cuál respuesta es la correcta`);
+  return {
+    enunciado, tipo: 'OPCION_MULTIPLE', puntos, explicacion: '', visual,
+    opciones: ['A', 'B', 'C', 'D'].map(label => ({ etiqueta: label, texto: byLabel.get(label) })),
+    respuesta: answer
+  };
+}
+
 function validateQuestions(input) {
   if (!Array.isArray(input) || !input.length || input.length > 200) {
     throw new AppError(400, 'Incluye entre 1 y 200 preguntas');
   }
   return input.map((item, index) => {
+    if (item?.visual) {
+      const points = Number(item.puntos ?? 1);
+      if (!Number.isFinite(points) || points <= 0 || points > 100) throw new AppError(400, 'Puntos no válidos');
+      return validateVisualQuestion(item, index, points);
+    }
     const enunciado = required(item?.enunciado, `Enunciado de la pregunta ${index + 1}`, 2000);
     const tipo = item.tipo === 'NUMERICA' ? 'NUMERICA' : 'OPCION_MULTIPLE';
     const puntos = Number(item.puntos ?? 1);
@@ -92,9 +132,9 @@ async function saveQuestions(client, evaluationId, courseId, userId, questions, 
   for (let index = 0; index < questions.length; index++) {
     const item = questions[index];
     const inserted = await client.query(
-      `INSERT INTO preguntas (curso_id, tipo, enunciado, explicacion, creado_por)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [courseId, item.tipo, item.enunciado, item.explicacion, userId]
+      `INSERT INTO preguntas (curso_id, tipo, enunciado, explicacion, visual, creado_por)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [courseId, item.tipo, item.enunciado, item.explicacion, item.visual || null, userId]
     );
     const questionId = inserted.rows[0].id;
     await client.query(
@@ -120,7 +160,7 @@ async function saveQuestions(client, evaluationId, courseId, userId, questions, 
 async function teacherDetail(id, user) {
   const evaluation = await assertAssessmentAccess(id, user);
   const questions = await query(
-    `SELECT p.id, p.tipo, p.enunciado, p.explicacion, ep.orden, ep.puntos,
+    `SELECT p.id, p.tipo, p.enunciado, p.explicacion, p.visual, ep.orden, ep.puntos,
             rc.opcion_id AS respuesta_id, rc.valor AS respuesta_valor
      FROM evaluacion_preguntas ep JOIN preguntas p ON p.id = ep.pregunta_id
      LEFT JOIN respuestas_correctas rc ON rc.pregunta_id = p.id
@@ -142,6 +182,7 @@ async function teacherDetail(id, user) {
         id: question.id,
         enunciado: question.enunciado,
         explicacion: question.explicacion,
+        visual: question.visual || '',
         tipo: question.tipo,
         puntos: Number(question.puntos),
         opciones: list.map(option => ({ id: option.id, etiqueta: option.etiqueta, texto: option.texto })),
@@ -154,7 +195,7 @@ async function teacherDetail(id, user) {
 async function studentDetail(id, user) {
   const evaluation = await assertStudentAccess(id, user);
   const questions = await query(
-    `SELECT p.id, p.tipo, p.enunciado, ep.orden, ep.puntos
+    `SELECT p.id, p.tipo, p.enunciado, p.visual, ep.orden, ep.puntos
      FROM evaluacion_preguntas ep JOIN preguntas p ON p.id = ep.pregunta_id
      WHERE ep.evaluacion_id = $1 ORDER BY ep.orden`,
     [id]
@@ -170,6 +211,7 @@ async function studentDetail(id, user) {
     questions: questions.rows.map(question => ({
       id: question.id,
       enunciado: question.enunciado,
+      visual: question.visual || '',
       tipo: question.tipo,
       puntos: Number(question.puntos),
       opciones: options.rows.filter(option => option.pregunta_id === question.id)
@@ -191,15 +233,8 @@ function router(app) {
   app.get('/api/docente/plantilla', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = require('docx');
     const example = [
-      'PREGUNTA: ¿Cuánto es 2 + 3?',
-      'A) 4', 'B) 5', 'C) 6', 'D) 7',
-      'RESPUESTA: B',
-      'EXPLICACION: 2 + 3 = 5.',
-      '',
-      'PREGUNTA: ¿Cuánto es 9 − 4?',
-      'A) 3', 'B) 4', 'C) 5', 'D) 6',
-      'RESPUESTA: C',
-      'EXPLICACION: 9 − 4 = 5.'
+      'PREGUNTA 1: 2 + 1', 'FRUTA: fresa', 'A) 1', 'B) 2', 'C) 3', 'D) 4', 'RESPUESTA: C', '',
+      'PREGUNTA 2: 5 - 2', 'FRUTA: manzana', 'A) 1', 'B) 2', 'C) 3', 'D) 4', 'RESPUESTA: C'
     ];
     const doc = new Document({
       styles: { default: { document: { run: { font: 'Arial', size: 22 } } } },
@@ -207,9 +242,9 @@ function router(app) {
         properties: {},
         children: [
           new Paragraph({ text: 'MathQuest · Plantilla de preguntas', heading: HeadingLevel.TITLE, spacing: { after: 240 } }),
-          new Paragraph({ text: 'Escribe una pregunta con su enunciado, las opciones A, B, C y D, y la respuesta correcta. No incluyas contraseñas ni datos personales.', spacing: { after: 240 } }),
+          new Paragraph({ text: 'Escribe solo números en cada pregunta. En FRUTA puedes poner fresa, manzana, sandía, naranja, banana o números. Las respuestas son solo números.', spacing: { after: 240 } }),
           ...example.map(line => new Paragraph({
-            children: [new TextRun({ text: line, bold: line.startsWith('PREGUNTA:') || line.startsWith('RESPUESTA:'), color: line.startsWith('PREGUNTA:') ? 'B91C1C' : '111111' })],
+            children: [new TextRun({ text: line, bold: line.startsWith('PREGUNTA') || line.startsWith('RESPUESTA:'), color: line.startsWith('PREGUNTA') ? 'B91C1C' : '111111' })],
             spacing: { after: 80 }
           }))
         ]
@@ -312,7 +347,7 @@ function router(app) {
 
   app.get('/api/docente/banco-preguntas', requireMinRole('DOCENTE'), asyncHandler(async (req, res) => {
     const rows = await query(
-      `SELECT p.id, p.enunciado, p.tipo, p.explicacion, c.nombre AS curso_nombre,
+      `SELECT p.id, p.enunciado, p.tipo, p.explicacion, p.visual, c.nombre AS curso_nombre,
               rc.opcion_id, rc.valor AS respuesta_valor
        FROM preguntas p LEFT JOIN cursos c ON c.id = p.curso_id
        LEFT JOIN respuestas_correctas rc ON rc.pregunta_id = p.id
@@ -357,6 +392,7 @@ function router(app) {
         id: question.id,
         enunciado: question.enunciado,
         explicacion: question.explicacion,
+        visual: question.visual || '',
         tipo: question.tipo,
         opciones: options.rows,
         respuestaCorrecta: question.tipo === 'NUMERICA'
@@ -387,6 +423,7 @@ function router(app) {
       await saveQuestions(client, evaluation.id, evaluation.curso_id, req.user.id, [{
         enunciado: question.enunciado,
         explicacion: question.explicacion,
+        visual: question.visual || '',
         tipo: question.tipo,
         puntos: 1,
         opciones: options.rows,

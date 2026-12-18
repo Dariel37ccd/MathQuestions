@@ -69,10 +69,8 @@ async function register({ email, password, nombres, apellidos }, domain) {
   const { passwordProblem } = require('./security');
   const problem = passwordProblem(password, elevated);
   if (problem) throw new AppError(400, problem, 'CLAVE_INVALIDA');
-  if (typeof nombres !== 'string' || typeof apellidos !== 'string' || !nombres.trim() || !apellidos.trim()) {
-    throw new AppError(400, 'Escribe tu nombre y apellido');
-  }
-  if (nombres.length > 80 || apellidos.length > 80) throw new AppError(400, 'El nombre o apellido es demasiado largo');
+  // El nombre sale del correo: apellido.nombre@colegio -> apellido primero, nombre después.
+  ({ nombres, apellidos } = require('./names').namesFromEmail(email));
 
   // Un correo = una sola cuenta: si ya existe, se avisa y NO se cambia la contraseña guardada.
   const existing = await query('SELECT id FROM usuarios WHERE email = $1', [email]);

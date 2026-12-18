@@ -144,6 +144,7 @@ CREATE TABLE preguntas (
   tipo           tipo_pregunta NOT NULL DEFAULT 'OPCION_MULTIPLE',
   enunciado      TEXT NOT NULL,
   explicacion    TEXT NOT NULL DEFAULT '',
+  visual         TEXT,
   creado_por     UUID NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
   eliminado_en   TIMESTAMPTZ,
   creado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

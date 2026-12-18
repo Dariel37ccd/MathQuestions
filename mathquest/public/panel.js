@@ -15,7 +15,32 @@
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const fmt = value => value ? new Date(value).toLocaleString('es-EC') : '—';
-  const localDate = value => value ? new Date(new Date(value).getTime() - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  const pad2 = n => String(n).padStart(2, '0');
+  // Fecha del servidor -> "18/12/2026 08:30" (lo que el docente escribe y lee)
+  const localDate = value => {
+    if (!value) return '';
+    const d = new Date(value);
+    return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  };
+  // Lo escrito ("18/12/2026 08:30", "18-12-2026 8:30", "2026-12-18 08:30" o solo la fecha) -> Date o null
+  function parseDateTime(text, endOfDay = false) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+    let m = raw.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[ T,]+(\d{1,2})(?:[:h.](\d{2}))?)?$/);
+    let y, mo, d, h, mi, hasTime;
+    if (m) { d = +m[1]; mo = +m[2]; y = +m[3]; hasTime = m[4] !== undefined; h = +(m[4] ?? 0); mi = +(m[5] ?? 0); }
+    else {
+      m = raw.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:[ T,]+(\d{1,2})(?:[:h.](\d{2}))?)?$/);
+      if (!m) return undefined;
+      y = +m[1]; mo = +m[2]; d = +m[3]; hasTime = m[4] !== undefined; h = +(m[4] ?? 0); mi = +(m[5] ?? 0);
+    }
+    if (!hasTime && endOfDay) { h = 23; mi = 59; }
+    const date = new Date(y, mo - 1, d, h, mi);
+    if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || h > 23 || mi > 59) return undefined;
+    return date;
+  }
+  const longDate = date => date.toLocaleString('es-EC', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const pickerValue = text => { const d = parseDateTime(text); return d ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : ''; };
 
   function toast(message) {
     toastNode.textContent = message;
@@ -77,7 +102,6 @@
       ${message ? `<div class="notice">${esc(message)}</div>` : ''}
       <div class="tabs"><button type="button" data-auth="login" class="${state.authMode === 'login' ? 'active' : ''}">Iniciar sesión</button><button type="button" data-auth="registro" class="${state.authMode === 'registro' ? 'active' : ''}">Crear cuenta</button></div>
       <form id="auth-form">
-        ${state.authMode === 'registro' ? `<div class="row"><label>Nombres<input name="nombres" maxlength="80" autocomplete="given-name" required></label><label>Apellidos<input name="apellidos" maxlength="80" autocomplete="family-name" required></label></div>` : ''}
         <label>Correo institucional<input name="email" type="email" autocomplete="username" placeholder="apellido.nombre@donbosco.edu.ec" required></label>
         <label>Contraseña<input name="password" type="password" autocomplete="${state.authMode === 'login' ? 'current-password' : 'new-password'}" minlength="4" required></label>
         ${state.authMode === 'registro' ? '<p class="small muted">Docentes y administradores: mínimo 12 caracteres. Estudiantes: mínimo 4. Docentes: un administrador debe aprobar la cuenta.</p>' : ''}
@@ -177,7 +201,7 @@
     const main = $('#panel-main');
     const canManage = state.user.role !== 'ESTUDIANTE';
     main.innerHTML = pageHead('Mis cursos', 'Crea cursos, controla la matrícula y atiende a tus estudiantes.', canManage ? '<button class="btn primary" id="new-course">➕ Nuevo curso</button>' : '') +
-      (state.courses.length ? `<div class="course-grid">${state.courses.map(course => `<article class="course"><span class="badge ${course.archived ? 'amber' : 'green'}">${course.archived ? 'Archivado' : 'Activo'}</span><h3 style="margin-top:10px">${esc(course.name)}</h3><p class="small muted">${esc(course.teachers || course.teacherName || '')}</p><code class="code">${esc(course.code)}</code><p class="small">${course.public ? '🌐 Público' : '🔒 Privado'} · ${course.enrollmentMode === 'APROBACION' || course.mode === 'APROBACION' ? 'Con aprobación' : course.enrollmentMode === 'CLAVE' || course.mode === 'CLAVE' ? 'Con clave' : 'Libre'} · ${course.count ?? course.students ?? 0} estudiantes</p><div class="actions"><button class="btn ghost small" data-course-students="${esc(course.id)}">Estudiantes</button>${canManage ? `<button class="btn ghost small" data-edit-course="${esc(course.id)}">Editar</button><button class="btn ghost small" data-archive-course="${esc(course.id)}">Archivar</button><button class="btn danger small" data-delete-course="${esc(course.id)}">Eliminar</button>` : ''}</div></article>`).join('')}</div>` : '<div class="card empty">Todavía no hay cursos. Crea el primero con su código único.</div>');
+      (state.courses.length ? `<div class="course-grid">${state.courses.map(course => `<article class="course"><span class="badge ${course.archived ? 'amber' : 'green'}">${course.archived ? 'Archivado' : 'Activo'}</span><h3 style="margin-top:10px">${esc(course.name)}</h3><p class="small muted">${esc(course.teachers || course.teacherName || '')}</p><p class="small">${course.enrollmentMode === 'APROBACION' || course.mode === 'APROBACION' ? '✋ Con aprobación' : course.enrollmentMode === 'CLAVE' || course.mode === 'CLAVE' ? '🔑 Con contraseña' : '🟢 Libre'} · ${course.count ?? course.students ?? 0} estudiantes</p><div class="actions"><button class="btn ghost small" data-course-students="${esc(course.id)}">Estudiantes</button>${canManage ? `<button class="btn ghost small" data-edit-course="${esc(course.id)}">Editar</button><button class="btn ghost small" data-archive-course="${esc(course.id)}">Archivar</button><button class="btn danger small" data-delete-course="${esc(course.id)}">Eliminar</button>` : ''}</div></article>`).join('')}</div>` : '<div class="card empty">Todavía no hay cursos. Crea el primero con su nombre.</div>');
     if (canManage) $('#new-course').addEventListener('click', () => courseModal());
     $$('[data-edit-course]').forEach(button => button.addEventListener('click', () => courseModal(button.dataset.editCourse)));
     $$('[data-archive-course]').forEach(button => button.addEventListener('click', () => archiveCourse(button.dataset.archiveCourse)));
@@ -187,16 +211,25 @@
 
   function courseModal(id = '') {
     const course = state.courses.find(item => item.id === id);
+    const mode = course?.enrollmentMode || course?.mode || 'LIBRE';
     const root = openModal(`${modalHead(course ? 'Editar curso' : 'Nuevo curso')}<form id="course-form">
-      <label>Nombre del curso<input name="nombre" maxlength="120" value="${esc(course?.name || '')}" placeholder="Tercero B, Matemáticas, vespertina" required></label>
-      <div class="row"><label>Modo de matrícula<select name="modo"><option value="LIBRE" ${(course?.enrollmentMode || course?.mode) === 'LIBRE' ? 'selected' : ''}>Libre (con código)</option><option value="CLAVE" ${(course?.enrollmentMode || course?.mode) === 'CLAVE' ? 'selected' : ''}>Con contraseña del curso</option><option value="APROBACION" ${(course?.enrollmentMode || course?.mode) === 'APROBACION' ? 'selected' : ''}>Con aprobación del docente</option></select></label><label>Clave del curso<input name="clave" type="password" maxlength="72" placeholder="${course?.passSet ? 'Vacío = conservar actual' : 'Mínimo 4 caracteres'}"></label></div>
-      <div class="row"><label><input type="checkbox" name="publico" ${course?.public ? 'checked' : ''} style="width:auto;display:inline;margin-right:6px"> Curso público (se puede buscar por nombre)</label><label><input type="checkbox" name="matriculaAbierta" ${course?.enrollmentOpen === false ? '' : 'checked'} style="width:auto;display:inline;margin-right:6px"> Matrícula abierta</label></div>
+      <label>Nombre del curso<input name="nombre" maxlength="120" value="${esc(course?.name || '')}" placeholder="Tercero B, Matemáticas" required></label>
+      <p class="small muted">Los estudiantes buscan el curso por este nombre.</p>
+      <label class="check"><input type="checkbox" id="course-has-pass" ${mode === 'CLAVE' ? 'checked' : ''}> 🔑 Poner contraseña al curso</label>
+      <div id="course-pass-wrap" class="${mode === 'CLAVE' ? '' : 'hidden'}"><label>Contraseña (máximo 4 letras o números)<input name="clave" id="course-pass" maxlength="4" pattern="[A-Za-z0-9]{1,4}" autocomplete="off" inputmode="text" placeholder="${course?.passSet ? 'Vacío = conservar la actual' : 'Ej: 4821'}" style="max-width:160px;font-size:1.3rem;letter-spacing:4px;text-align:center"></label></div>
+      <label class="check"><input type="checkbox" id="course-approval" ${mode === 'APROBACION' ? 'checked' : ''}> ✋ Debo aprobar a cada estudiante que pida entrar</label>
+      <label class="check"><input type="checkbox" name="matriculaAbierta" ${course?.enrollmentOpen === false ? '' : 'checked'}> Matrícula abierta</label>
       <p class="error" id="course-error"></p><div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Guardar curso</button></div></form>`);
     bindClose(root);
+    const hasPass = $('#course-has-pass'), approval = $('#course-approval');
+    hasPass.addEventListener('change', () => { $('#course-pass-wrap').classList.toggle('hidden', !hasPass.checked); if (hasPass.checked) approval.checked = false; });
+    approval.addEventListener('change', () => { if (approval.checked) { hasPass.checked = false; $('#course-pass-wrap').classList.add('hidden'); } });
+    $('#course-pass').addEventListener('input', event => { event.target.value = event.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 4); });
     $('#course-form').addEventListener('submit', async event => {
       event.preventDefault();
       const form = new FormData(event.target);
-      const body = { nombre: form.get('nombre'), modo: form.get('modo'), clave: form.get('clave'), publico: form.has('publico'), matriculaAbierta: form.has('matriculaAbierta') };
+      const modo = hasPass.checked ? 'CLAVE' : approval.checked ? 'APROBACION' : 'LIBRE';
+      const body = { nombre: form.get('nombre'), modo, clave: hasPass.checked ? form.get('clave') : '', publico: true, matriculaAbierta: form.has('matriculaAbierta') };
       try {
         await api(id ? `/api/cursos/${id}` : '/api/cursos', { method: id ? 'PUT' : 'POST', body });
         closeModal(); toast('Curso guardado'); renderView();
@@ -212,7 +245,7 @@
 
   async function deleteCourse(id) {
     const course = state.courses.find(item => item.id === id);
-    const root = openModal(`${modalHead('Eliminar curso')}<p>Se eliminará <b>${esc(course.name)}</b> de forma lógica. Esta acción no se puede deshacer desde el panel.</p><label>Escribe el código <b>${esc(course.code)}</b> para confirmar<input id="delete-code" autocomplete="off"></label><p class="error" id="delete-error"></p><div class="modal-actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" id="confirm-delete">Eliminar definitivamente</button></div>`);
+    const root = openModal(`${modalHead('Eliminar curso')}<p>Se eliminará <b>${esc(course.name)}</b> de forma lógica. Esta acción no se puede deshacer desde el panel.</p><label>Escribe el nombre del curso (<b>${esc(course.name)}</b>) para confirmar<input id="delete-code" autocomplete="off"></label><p class="error" id="delete-error"></p><div class="modal-actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" id="confirm-delete">Eliminar definitivamente</button></div>`);
     bindClose(root);
     $('#confirm-delete').addEventListener('click', async () => {
       try { await api(`/api/cursos/${id}`, { method: 'DELETE', body: { confirmacion: $('#delete-code').value.trim() } }); closeModal(); toast('Curso eliminado'); renderView(); }
@@ -263,23 +296,33 @@
     const [evaluations, notifications] = await Promise.all([api('/api/docente/evaluaciones'), api('/api/docente/notificaciones')]);
     state.evaluations = evaluations.evaluations;
     state.notifications = notifications.notifications;
-    $('#panel-main').innerHTML = pageHead('Niveles y pruebas', 'Importa DOCX/PDF, revisa cada pregunta y publica sin enviar respuestas al navegador del estudiante.', '<a class="btn ghost" href="/api/docente/plantilla">📄 Plantilla Word</a><button class="btn primary" id="new-evaluation">➕ Nueva evaluación</button>') +
-      `<div class="card"><label>Importar .docx o .pdf<input type="file" id="import-file" accept=".docx,.pdf"></label><p class="small muted">El archivo debe indicar opciones A–D y RESPUESTA. Los PDF escaneados o con fórmulas pueden requerir ajuste manual.</p><p class="error" id="import-error"></p></div>` +
-      (state.evaluations.length ? `<div class="table-wrap"><table><thead><tr><th>Título</th><th>Curso</th><th>Tipo</th><th>Preguntas</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${state.evaluations.map(item => `<tr><td><b>${esc(item.title)}</b><br><small class="muted">${item.opensAt || item.closesAt ? `${fmt(item.opensAt)} → ${fmt(item.closesAt)}` : 'Sin fechas'}</small></td><td>${esc(item.courseName || 'Todos')}</td><td>${esc(item.type)}</td><td>${item.questionCount}</td><td><span class="badge ${item.status === 'PUBLICADA' ? 'green' : item.status === 'BORRADOR' ? 'amber' : ''}">${esc(item.status)}</span></td><td><div class="actions"><button class="btn ghost small" data-edit-eval="${esc(item.id)}">Editar</button><button class="btn ghost small" data-duplicate="${esc(item.id)}">Duplicar</button>${item.status === 'BORRADOR' ? `<button class="btn primary small" data-publish="${esc(item.id)}">Publicar</button>` : `<button class="btn warn small" data-archive-eval="${esc(item.id)}">Archivar</button>`}<button class="btn danger small" data-delete-eval="${esc(item.id)}">Eliminar</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">Aún no hay niveles ni pruebas.</div>');
+    $('#panel-main').innerHTML = pageHead('Niveles y pruebas', 'Arma las preguntas como se ven en el videojuego, míralas antes de publicar o súbelas desde un documento Word.', '<button class="btn primary" id="new-evaluation">➕ Nueva evaluación</button>') +
+      importCard() +
+      (state.evaluations.length ? `<div class="table-wrap"><table><thead><tr><th>Título</th><th>Curso</th><th>Tipo</th><th>Preguntas</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${state.evaluations.map(item => `<tr><td><b>${esc(item.title)}</b><br><small class="muted">${item.opensAt || item.closesAt ? `${fmt(item.opensAt)} → ${fmt(item.closesAt)}` : 'Sin fechas'}</small></td><td>${esc(item.courseName || 'Todos')}</td><td>${esc(item.type)}</td><td>${item.questionCount}</td><td><span class="badge ${item.status === 'PUBLICADA' ? 'green' : item.status === 'BORRADOR' ? 'amber' : ''}">${esc(item.status)}</span></td><td><div class="actions"><button class="btn ghost small" data-preview-eval="${esc(item.id)}">👁 Ver</button><button class="btn ghost small" data-edit-eval="${esc(item.id)}">Editar</button><button class="btn ghost small" data-duplicate="${esc(item.id)}">Duplicar</button>${item.status === 'BORRADOR' ? `<button class="btn primary small" data-publish="${esc(item.id)}">Publicar</button>` : `<button class="btn warn small" data-archive-eval="${esc(item.id)}">Archivar</button>`}<button class="btn danger small" data-delete-eval="${esc(item.id)}">Eliminar</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">Aún no hay niveles ni pruebas.</div>');
     $('#new-evaluation').addEventListener('click', () => newEditor());
+    $('#sample-preview').innerHTML = questionPreviewHtml(normalizeQuestion({ enunciado: '2 + 1', visual: 'fresa', respuestaCorrecta: 'C', opciones: [1, 2, 3, 4].map((n, i) => ({ etiqueta: 'ABCD'[i], texto: String(n) })) }));
     $('#import-file').addEventListener('change', async event => {
       const file = event.target.files[0];
       if (!file) return;
       const body = new FormData(); body.append('archivo', file);
       try {
         const result = await api('/api/docente/importar', { method: 'POST', body });
-        state.editorWarning = result.warning || 'Revisa la vista previa antes de guardar.';
-        state.editor = { id: '', title: file.name.replace(/\.[^.]+$/, ''), type: 'EXAMEN', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: result.questions };
+        state.editorWarning = [result.warning, ...(result.warnings || []).slice(0, 6)].filter(Boolean).join(' · ') || 'Revisa cada pregunta antes de guardar.';
+        state.editor = { id: '', title: file.name.replace(/\.[^.]+$/, ''), type: 'EXAMEN', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: result.questions.map(normalizeQuestion) };
         renderEditor();
       } catch (error) {
         $('#import-error').textContent = error.message + (error.details?.errors ? ': ' + error.details.errors.join(' · ') : '');
       }
     });
+    $$('[data-import-tab]').forEach(button => button.addEventListener('click', () => {
+      $$('[data-import-tab]').forEach(b => b.classList.toggle('active', b === button));
+      $('#import-pane-upload').classList.toggle('hidden', button.dataset.importTab !== 'upload');
+      $('#import-pane-sample').classList.toggle('hidden', button.dataset.importTab !== 'sample');
+    }));
+    $$('[data-preview-eval]').forEach(button => button.addEventListener('click', async () => {
+      try { const data = await api(`/api/docente/evaluaciones/${button.dataset.previewEval}`); previewModal(data.evaluation.questions.map(normalizeQuestion), data.evaluation.title); }
+      catch (error) { toast(error.message); }
+    }));
     $$('[data-edit-eval]').forEach(button => button.addEventListener('click', () => editEvaluation(button.dataset.editEval)));
     $$('[data-duplicate]').forEach(button => button.addEventListener('click', () => duplicateModal(button.dataset.duplicate)));
     $$('[data-publish]').forEach(button => button.addEventListener('click', () => setEvaluationStatus(button.dataset.publish, 'publicar')));
@@ -287,57 +330,141 @@
     $$('[data-delete-eval]').forEach(button => button.addEventListener('click', () => deleteEvaluation(button.dataset.deleteEval)));
   }
 
+  const FRUIT_LIST = window.MQVisual ? MQVisual.FRUITS : [];
+
+  /* Qué se ve en la pestaña "Cómo debe verse" (no hay que descargar nada) */
+  function importCard() {
+    const line = (text, cls = '') => `<div class="doc-line ${cls}">${esc(text)}</div>`;
+    return `<div class="card" id="import-card"><div class="tabs"><button type="button" class="active" data-import-tab="upload">📤 Subir documento</button><button type="button" data-import-tab="sample">👀 Cómo debe verse</button></div>
+      <div class="notice">⚠️ <b>Ojo con el Word:</b> solo se pueden importar preguntas con <b>números</b> (por ejemplo 2 + 1). Las preguntas de <b>figuras</b> (círculos, triángulos…), de "cuál es el más grande" o de texto no se pueden hacer en el juego: quítalas del documento o escríbelas de nuevo con números.</div>
+      <div id="import-pane-upload"><label>Importar un documento Word (.docx) o PDF<input type="file" id="import-file" accept=".docx,.pdf"></label>
+      <p class="small muted">Después de subirlo verás cada pregunta en el editor y podrás corregirla antes de guardar.</p><p class="error" id="import-error"></p></div>
+      <div id="import-pane-sample" class="hidden"><p class="small">Así debe verse tu documento de Word. Solo escribes <b>números</b>; el videojuego los dibuja como frutas.</p>
+        <div class="doc-page">${line('PREGUNTA 1: 2 + 1', 'q')}${line('FRUTA: fresa', 'f')}${line('A) 1')}${line('B) 2')}${line('C) 3')}${line('D) 4')}${line('RESPUESTA: C', 'r')}<div class="doc-gap"></div>
+        ${line('PREGUNTA 2: 5 - 2', 'q')}${line('FRUTA: banana', 'f')}${line('A) 1')}${line('B) 2')}${line('C) 3')}${line('D) 4')}${line('RESPUESTA: C', 'r')}</div>
+        <ul class="small"><li>En <b>FRUTA</b> escribe fresa, manzana, sandía, naranja, banana o números. Si no la pones, se usan números.</li><li>Las respuestas son <b>solo números</b>; en el juego aparecen con la fruta al lado.</li><li>No hace falta escribir explicaciones.</li></ul>
+        <p class="small muted">Así lo verá el estudiante:</p><div class="preview-card" id="sample-preview"></div></div></div>`;
+  }
+
+  function normalizeQuestion(question) {
+    const opciones = ['A', 'B', 'C', 'D'].map((etiqueta, index) => {
+      const found = (question.opciones || []).find(o => String(o.etiqueta).toUpperCase() === etiqueta) || (question.opciones || [])[index];
+      return { etiqueta, texto: String(found?.texto ?? '') };
+    });
+    return { id: question.id, enunciado: question.enunciado || '', visual: question.visual || 'NUMEROS', puntos: question.puntos || 1, respuestaCorrecta: question.respuestaCorrecta || 'A', opciones };
+  }
+
   function newEditor(question = null) {
     state.editorWarning = '';
-    state.editor = { id: '', title: '', type: 'NIVEL', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: question ? [question] : [blankQuestion()] };
+    state.editor = { id: '', title: '', type: 'NIVEL', courseId: '', description: '', durationMinutes: 0, opensAt: '', closesAt: '', questions: [question ? normalizeQuestion(question) : blankQuestion()] };
     renderEditor();
   }
 
   function blankQuestion() {
-    return { enunciado: '', explicacion: '', tipo: 'OPCION_MULTIPLE', puntos: 1, respuestaCorrecta: 'A', opciones: ['A', 'B', 'C', 'D'].map(etiqueta => ({ etiqueta, texto: '' })) };
+    return { enunciado: '', visual: 'fresa', puntos: 1, respuestaCorrecta: 'A', opciones: ['A', 'B', 'C', 'D'].map(etiqueta => ({ etiqueta, texto: '' })) };
   }
 
   async function editEvaluation(id) {
     const data = await api(`/api/docente/evaluaciones/${id}`);
     const item = data.evaluation;
     state.editorWarning = '';
-    state.editor = { ...item, durationMinutes: item.minutes || 0, opensAt: localDate(item.opensAt), closesAt: localDate(item.closesAt) };
+    state.editor = { ...item, durationMinutes: item.minutes || 0, opensAt: localDate(item.opensAt), closesAt: localDate(item.closesAt), questions: item.questions.map(normalizeQuestion) };
     renderEditor();
+  }
+
+  /* Vista previa: igual que en el videojuego */
+  function questionPreviewHtml(question, { showCorrect = false } = {}) {
+    const visual = question.visual;
+    const options = question.opciones.map(option => `<button type="button" class="pv-opt ${showCorrect && option.etiqueta === question.respuestaCorrecta ? 'correct' : ''}">${MQVisual.optionHtml(option.texto === '' ? '…' : option.texto, visual)}${showCorrect && option.etiqueta === question.respuestaCorrecta ? ' <span class="pv-ok">✔</span>' : ''}</button>`).join('');
+    return `<p class="pv-title">¿Cuánto es?</p>${MQVisual.equationHtml(question.enunciado || '?', visual)}<div class="pv-options">${options}</div>`;
+  }
+
+  function previewModal(questions, title = '') {
+    let index = 0;
+    const root = openModal(`${modalHead('Así se ve en el videojuego' + (title ? ` · ${esc(title)}` : ''))}<div class="preview-card" id="pv-card"></div><div class="modal-actions"><button class="btn ghost" id="pv-prev">← Anterior</button><span class="small muted" id="pv-count"></span><button class="btn primary" id="pv-next">Siguiente →</button></div><p class="small muted">Lo marcado en verde es la respuesta correcta (el estudiante no lo ve).</p>`);
+    bindClose(root);
+    const draw = () => {
+      $('#pv-card').innerHTML = questions.length ? questionPreviewHtml(questions[index], { showCorrect: true }) : '<p class="empty">Esta evaluación todavía no tiene preguntas.</p>';
+      $('#pv-count').textContent = questions.length ? `Pregunta ${index + 1} de ${questions.length}` : '';
+      $('#pv-prev').disabled = index === 0; $('#pv-next').disabled = index >= questions.length - 1;
+    };
+    $('#pv-prev').addEventListener('click', () => { index--; draw(); });
+    $('#pv-next').addEventListener('click', () => { index++; draw(); });
+    draw();
+  }
+
+  function dateField(field, label, value, hint) {
+    return `<label>${label}<span class="dt-row"><input data-editor="${field}" data-datetext="${field}" value="${esc(value || '')}" placeholder="dd/mm/aaaa hh:mm" autocomplete="off" inputmode="numeric"><input class="dt-pick" type="datetime-local" data-picker="${field}" value="${esc(pickerValue(value))}" title="Elegir en el calendario"></span><small class="muted" id="dt-note-${field}">${hint}</small></label>`;
+  }
+
+  function dateNote(field, text) {
+    const note = $(`#dt-note-${field}`);
+    if (!note) return;
+    const date = parseDateTime(text, field === 'closesAt');
+    note.classList.toggle('bad', date === undefined);
+    note.textContent = !String(text || '').trim() ? 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)' : date === undefined ? 'No entiendo esa fecha. Usa 18/12/2026 08:30' : `✔ ${longDate(date)}`;
   }
 
   function renderEditor() {
     const editor = state.editor;
-    $('#panel-main').innerHTML = pageHead(editor.id ? 'Editar evaluación' : 'Nueva evaluación', 'La vista previa es visible solo para el docente. Al publicar, las respuestas quedan protegidas en el servidor.', '<button class="btn ghost" id="back-evaluations">← Volver</button>') +
+    $('#panel-main').innerHTML = pageHead(editor.id ? 'Editar evaluación' : 'Nueva evaluación', 'Escribe solo números: el videojuego los muestra como frutas o como números.', '<button class="btn ghost" id="back-evaluations">← Volver</button>') +
       (state.editorWarning ? `<div class="notice">${esc(state.editorWarning)}</div>` : '') +
       `<div class="card"><div class="editor-meta"><label>Título<input data-editor="title" value="${esc(editor.title)}" maxlength="140"></label><label>Tipo<select data-editor="type"><option value="NIVEL" ${editor.type === 'NIVEL' ? 'selected' : ''}>Nivel</option><option value="EXAMEN" ${editor.type === 'EXAMEN' ? 'selected' : ''}>Examen</option></select></label><label>Curso<select data-editor="courseId"><option value="">Todos los cursos</option>${state.courses.map(course => `<option value="${esc(course.id)}" ${editor.courseId === course.id ? 'selected' : ''}>${esc(course.name)}</option>`).join('')}</select></label></div>
       <label>Descripción<input data-editor="description" value="${esc(editor.description || '')}" maxlength="1000"></label>
-      <div class="row"><label>Duración (minutos, 0 = sin límite)<input data-editor="durationMinutes" type="number" min="0" max="180" value="${esc(editor.durationMinutes || 0)}"></label><label>Apertura<input data-editor="opensAt" type="datetime-local" value="${esc(editor.opensAt || '')}"></label><label>Cierre<input data-editor="closesAt" type="datetime-local" value="${esc(editor.closesAt || '')}"></label></div></div>
+      <div class="row"><label>Duración (minutos, 0 = sin límite)<input data-editor="durationMinutes" type="number" min="0" max="180" value="${esc(editor.durationMinutes || 0)}"></label>${dateField('opensAt', 'Apertura (fecha y hora)', editor.opensAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}${dateField('closesAt', 'Cierre (fecha y hora)', editor.closesAt, 'Escríbela así: 18/12/2026 08:30 (vacío = sin fecha)')}</div></div>
       <div id="questions">${editor.questions.map((question, index) => questionEditor(question, index)).join('')}</div>
       <button class="btn ghost" id="add-question">➕ Agregar pregunta</button>
-      <div class="editor-actions"><button class="btn primary" id="save-draft">Guardar borrador</button>${editor.id ? '<button class="btn primary" id="publish-draft">Guardar y publicar</button>' : ''}<button class="btn ghost" id="back-evaluations-2">Cancelar</button></div>`;
+      <div class="editor-actions"><button class="btn ghost" id="preview-all">👁 Vista previa</button><button class="btn primary" id="save-draft">Guardar borrador</button>${editor.id ? '<button class="btn primary" id="publish-draft">Guardar y publicar</button>' : ''}<button class="btn ghost" id="back-evaluations-2">Cancelar</button></div>`;
     $('#back-evaluations').addEventListener('click', backToEvaluations);
     $('#back-evaluations-2').addEventListener('click', backToEvaluations);
     $('#add-question').addEventListener('click', () => { editor.questions.push(blankQuestion()); renderEditor(); });
-    $$('[data-editor]').forEach(input => input.addEventListener('input', () => { editor[input.dataset.editor] = input.type === 'number' ? Number(input.value) : input.value; }));
-    $$('[data-qfield]').forEach(input => input.addEventListener('input', () => {
-      const [index, field] = input.dataset.qfield.split('.');
-      if (field.startsWith('opciones.')) {
-        const [, optionIndex, optionField] = field.split('.');
-        editor.questions[index].opciones[Number(optionIndex)][optionField] = input.value;
-      } else editor.questions[index][field] = input.value;
-      if (field.endsWith('.tipo')) renderEditor();
+    $('#preview-all').addEventListener('click', () => previewModal(editor.questions, editor.title));
+    $$('[data-editor]').forEach(input => input.addEventListener('input', () => {
+      editor[input.dataset.editor] = input.type === 'number' ? Number(input.value) : input.value;
+      if (input.dataset.datetext) { dateNote(input.dataset.datetext, input.value); const pick = $(`[data-picker="${input.dataset.datetext}"]`); if (pick) pick.value = pickerValue(input.value); }
     }));
-    $$('[data-remove-q]').forEach(button => button.addEventListener('click', () => { editor.questions.splice(Number(button.dataset.removeQ), 1); renderEditor(); }));
+    $$('[data-picker]').forEach(picker => picker.addEventListener('input', () => {
+      if (!picker.value) return;
+      const [d, t] = picker.value.split('T'); const [y, m, day] = d.split('-');
+      const text = `${day}/${m}/${y} ${t}`; const field = picker.dataset.picker;
+      editor[field] = text; $(`[data-datetext="${field}"]`).value = text; dateNote(field, text);
+    }));
+    $$('[data-qfield]').forEach(input => input.addEventListener('input', () => {
+      const [index, field, optionIndex] = input.dataset.qfield.split('.');
+      const question = editor.questions[index];
+      if (field === 'enunciado') { input.value = input.value.replace(/[^0-9+\-−×÷xX*\/ ]/g, ''); question.enunciado = input.value; }
+      else if (field === 'opcion') { input.value = input.value.replace(/[^0-9\-]/g, '').slice(0, 3); question.opciones[Number(optionIndex)].texto = input.value; }
+      else question[field] = input.value;
+      if (field === 'visual') { renderEditor(); return; }
+      $(`#qprev-${index}`).innerHTML = questionPreviewHtml(question);
+    }));
+    $$('[data-qmode]').forEach(radio => radio.addEventListener('change', () => {
+      const question = editor.questions[Number(radio.dataset.qmode)];
+      question.visual = radio.value === 'NUMEROS' ? 'NUMEROS' : (FRUIT_LIST.some(f => f.id === question.visual) ? question.visual : 'fresa');
+      renderEditor();
+    }));
+    $$('[data-qcorrect]').forEach(radio => radio.addEventListener('change', () => {
+      const [index, label] = radio.dataset.qcorrect.split('.');
+      editor.questions[Number(index)].respuestaCorrecta = label;
+      $(`#qprev-${index}`).innerHTML = questionPreviewHtml(editor.questions[Number(index)]);
+    }));
+    $$('[data-remove-q]').forEach(button => button.addEventListener('click', () => { editor.questions.splice(Number(button.dataset.removeQ), 1); if (!editor.questions.length) editor.questions.push(blankQuestion()); renderEditor(); }));
     $('#save-draft').addEventListener('click', () => saveEditor(false));
     $('#publish-draft')?.addEventListener('click', () => saveEditor(true));
+    ['opensAt', 'closesAt'].forEach(field => dateNote(field, editor[field]));
   }
 
   function questionEditor(question, index) {
+    const useFruit = question.visual !== 'NUMEROS';
     return `<section class="question-editor"><div class="qhead"><h3>Pregunta ${index + 1}</h3><button class="btn danger small" type="button" data-remove-q="${index}">Quitar</button></div>
-      <label>Enunciado<textarea data-qfield="${index}.enunciado" maxlength="2000">${esc(question.enunciado)}</textarea></label>
-      <div class="row"><label>Tipo<select data-qfield="${index}.tipo"><option value="OPCION_MULTIPLE" ${question.tipo === 'OPCION_MULTIPLE' ? 'selected' : ''}>Opciones A–D</option><option value="NUMERICA" ${question.tipo === 'NUMERICA' ? 'selected' : ''}>Respuesta numérica</option></select></label><label>Puntos<input data-qfield="${index}.puntos" type="number" min="0.1" max="100" step="0.1" value="${esc(question.puntos ?? 1)}"></label><label>Respuesta correcta${question.tipo === 'NUMERICA' ? `<input data-qfield="${index}.respuestaCorrecta" value="${esc(question.respuestaCorrecta || '')}">` : `<select data-qfield="${index}.respuestaCorrecta">${['A', 'B', 'C', 'D'].map(label => `<option ${question.respuestaCorrecta === label ? 'selected' : ''}>${label}</option>`).join('')}</select>`}</label></div>
-      ${question.tipo === 'OPCION_MULTIPLE' ? `<div class="options-grid">${question.opciones.map((option, optionIndex) => `<label>Opción ${esc(option.etiqueta)}<input data-qfield="${index}.opciones.${optionIndex}.texto" value="${esc(option.texto)}" maxlength="500"></label>`).join('')}</div>` : ''}
-      <label>Explicación para el docente (no se envía al jugar)<input data-qfield="${index}.explicacion" value="${esc(question.explicacion || '')}" maxlength="1000"></label></section>`;
+      <div class="mode-row"><span class="mode-label">Hacer con:</span>
+        <label class="mode-pick ${useFruit ? 'on' : ''}"><input type="radio" name="mode-${index}" value="FRUTAS" data-qmode="${index}" ${useFruit ? 'checked' : ''}> 🍓 Frutas</label>
+        <label class="mode-pick ${useFruit ? '' : 'on'}"><input type="radio" name="mode-${index}" value="NUMEROS" data-qmode="${index}" ${useFruit ? '' : 'checked'}> 🔢 Números</label>
+        ${useFruit ? `<select data-qfield="${index}.visual" aria-label="Fruta">${FRUIT_LIST.map(f => `<option value="${f.id}" ${question.visual === f.id ? 'selected' : ''}>${f.emoji} ${f.name}</option>`).join('')}</select>` : ''}</div>
+      <label>Pregunta (solo números y signos + − × ÷)<input data-qfield="${index}.enunciado" value="${esc(question.enunciado)}" maxlength="40" inputmode="text" placeholder="Ej: 2 + 1" autocomplete="off"></label>
+      <p class="small muted" style="margin:0 0 6px">Marca con el círculo cuál es la respuesta correcta. Escribe solo números.</p>
+      <div class="options-grid">${question.opciones.map((option, optionIndex) => `<label class="opt-edit"><input type="radio" name="correct-${index}" data-qcorrect="${index}.${option.etiqueta}" ${question.respuestaCorrecta === option.etiqueta ? 'checked' : ''} title="Respuesta correcta"><input data-qfield="${index}.opcion.${optionIndex}" value="${esc(option.texto)}" maxlength="3" inputmode="numeric" placeholder="Número" autocomplete="off"></label>`).join('')}</div>
+      <div class="preview-card small-card" id="qprev-${index}">${questionPreviewHtml(question)}</div></section>`;
   }
 
   function backToEvaluations() { state.editor = null; state.view = 'evaluaciones'; renderView(); }
@@ -345,7 +472,10 @@
   async function saveEditor(publish) {
     const editor = state.editor;
     try {
-      const body = { titulo: editor.title, tipo: editor.type, cursoId: editor.courseId || null, descripcion: editor.description, duracionMinutos: editor.durationMinutes, aperturaEn: editor.opensAt ? new Date(editor.opensAt).toISOString() : null, cierreEn: editor.closesAt ? new Date(editor.closesAt).toISOString() : null, preguntas: editor.questions };
+      const opens = parseDateTime(editor.opensAt), closes = parseDateTime(editor.closesAt, true);
+      if (opens === undefined) throw new Error('La fecha de apertura no se entiende. Escríbela así: 18/12/2026 08:30');
+      if (closes === undefined) throw new Error('La fecha de cierre no se entiende. Escríbela así: 18/12/2026 08:30');
+      const body = { titulo: editor.title, tipo: editor.type, cursoId: editor.courseId || null, descripcion: editor.description, duracionMinutos: editor.durationMinutes, aperturaEn: opens ? opens.toISOString() : null, cierreEn: closes ? closes.toISOString() : null, preguntas: editor.questions.map(q => ({ enunciado: q.enunciado, visual: q.visual, puntos: q.puntos || 1, respuestaCorrecta: q.respuestaCorrecta, opciones: q.opciones })) };
       const result = await api(editor.id ? `/api/docente/evaluaciones/${editor.id}` : '/api/docente/evaluaciones', { method: editor.id ? 'PUT' : 'POST', body });
       editor.id = result.evaluation.id;
       if (publish) await api(`/api/docente/evaluaciones/${editor.id}/publicar`, { method: 'POST', body: {} });
@@ -380,7 +510,7 @@
 
   async function renderBank() {
     const data = await api('/api/docente/banco-preguntas');
-    $('#panel-main').innerHTML = pageHead('Banco de preguntas', 'Reutiliza preguntas en nuevos niveles o exámenes.') + (data.questions.length ? `<div class="table-wrap"><table><thead><tr><th>Enunciado</th><th>Curso</th><th>Tipo</th><th></th></tr></thead><tbody>${data.questions.map(question => `<tr><td>${esc(question.enunciado)}</td><td>${esc(question.curso_nombre || 'General')}</td><td>${esc(question.tipo)}</td><td><button class="btn ghost small" data-use-question="${esc(question.id)}">Usar en borrador</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">El banco se llena al guardar preguntas.</div>');
+    $('#panel-main').innerHTML = pageHead('Banco de preguntas', 'Reutiliza preguntas en nuevos niveles o exámenes.') + (data.questions.length ? `<div class="table-wrap"><table><thead><tr><th>Pregunta</th><th>Curso</th><th>Hecha con</th><th></th></tr></thead><tbody>${data.questions.map(question => `<tr><td>${esc(question.enunciado)}</td><td>${esc(question.curso_nombre || 'General')}</td><td>${window.MQVisual && MQVisual.emojiOf(question.visual) ? MQVisual.emojiOf(question.visual) + ' Frutas' : 'Números'}</td><td><button class="btn ghost small" data-use-question="${esc(question.id)}">Usar en borrador</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="card empty">El banco se llena al guardar preguntas.</div>');
     $$('[data-use-question]').forEach(button => button.addEventListener('click', async () => {
       const detail = await api(`/api/docente/banco-preguntas/${button.dataset.useQuestion}`);
       newEditor({ ...detail.question, puntos: 1 });
@@ -553,7 +683,7 @@
     more.innerHTML = '<summary class="small muted">¿Ya tiene cuenta? Solo darle permiso</summary>';
     more.style.marginTop = '16px';
     old.before(more); more.appendChild(old);
-    more.insertAdjacentHTML('beforebegin', `<form id="create-teacher-form" autocomplete="off"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><div class="row"><label>Nombres<input name="nombres" maxlength="80" required></label><label>Apellidos<input name="apellidos" maxlength="80" required></label></div><label>Contraseña que usará (mínimo 12 caracteres)<input name="clave" type="text" minlength="12" required autocomplete="off"></label><p class="error" id="create-teacher-error" role="alert"></p><button class="btn primary">Crear profesor</button></form>`);
+    more.insertAdjacentHTML('beforebegin', `<form id="create-teacher-form" autocomplete="off"><label>Correo institucional<input name="email" type="email" required placeholder="apellido.nombre@donbosco.edu.ec"></label><p class="small muted">El nombre se toma del correo (apellido.nombre@...).</p><label>Contraseña que usará (mínimo 12 caracteres)<input name="clave" type="text" minlength="12" required autocomplete="off"></label><p class="error" id="create-teacher-error" role="alert"></p><button class="btn primary">Crear profesor</button></form>`);
     $('#create-teacher-form').addEventListener('submit', async event => {
       event.preventDefault();
       $('#create-teacher-error').textContent = '';

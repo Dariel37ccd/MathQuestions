@@ -240,9 +240,14 @@ test('8. Matrícula, rutas del docente solo para SUS cursos y restablecimiento d
   assert.equal(JSON.stringify(created.data).includes('clave_hash'), false);
 
   // clave del curso incorrecta / correcta
-  assert.equal((await est.post('/api/cursos/unirse', { codigo: curso.code, clave: 'mala' })).status, 401);
+  assert.equal((await est.post('/api/cursos/unirse', { codigo: curso.code, clave: 'mala' })).status, 403);
   const joined = await est.post('/api/cursos/unirse', { codigo: curso.code, clave: 'abcd' });
   assert.equal(joined.status, 200); assert.equal(joined.data.enrolled, true);
+  // clave de máximo 4 letras o números; y los cursos se buscan/unen por nombre (id), no por código
+  assert.equal((await doc.post('/api/cursos', { nombre: 'Curso largo', modo: 'CLAVE', clave: 'abcde' })).status, 400);
+  const found = await est.get('/api/cursos?q=' + encodeURIComponent('matemáticas vesp'));
+  assert.ok(found.data.courses.some(c => c.id === curso.id));
+  assert.equal((await est.post('/api/cursos/unirse', { cursoId: curso.id, clave: 'abcd' })).status, 200);
 
   // otro docente no ve ese curso ni sus estudiantes
   assert.equal((await doc2.get(`/api/cursos/${curso.id}/estudiantes`)).status, 403);
@@ -432,10 +437,14 @@ test('11b. Retención: marca de descarga, aviso previo al docente y borrado auto
 
 test('12. Importación: se detecta cuando falta la opción o la respuesta', async () => {
   const { parseQuestionText } = require('../src/importers');
-  assert.throws(() => parseQuestionText('PREGUNTA: ¿2+2?\nA) 3\nB) 4\nC) 5\nRESPUESTA: B'), (e) => e.status === 422 && e.details.errors.some(x => /opción D/.test(x)));
-  assert.throws(() => parseQuestionText('PREGUNTA: ¿2+2?\nA) 3\nB) 4\nC) 5\nD) 6'), (e) => e.details.errors.some(x => /respuesta/.test(x)));
-  const ok = parseQuestionText('PREGUNTA: ¿2+2?\nA) 3\nB) 4\nC) 5\nD) 6\nRESPUESTA: B');
+  assert.throws(() => parseQuestionText('PREGUNTA 1: 2 + 2\nA) 3\nB) 4\nC) 5\nRESPUESTA: B'), (e) => e.status === 422 && e.details.errors.some(x => /opción D/.test(x)));
+  assert.throws(() => parseQuestionText('PREGUNTA 1: 2 + 2\nA) 3\nB) 4\nC) 5\nD) 6'), (e) => e.details.errors.some(x => /respuesta/i.test(x)));
+  const ok = parseQuestionText('1. 2 + 2\nA) 3\nB) 4\nC) 5\nD) 6\nRespuesta: B) 4');
   assert.equal(ok.questions[0].respuestaCorrecta, 'B');
+  assert.equal(ok.questions[0].enunciado, '2 + 2');
+  const v = require('../src/assessments').validateQuestions;
+  assert.throws(() => v([{ visual: 'fresa', enunciado: '¿Cuánto es 2 + 2?', opciones: ok.questions[0].opciones, respuestaCorrecta: 'B' }]));
+  assert.equal(v([{ visual: 'fresa', enunciado: '2 + 2', opciones: ok.questions[0].opciones, respuestaCorrecta: 'B' }])[0].visual, 'fresa');
 });
 
 test('13. Quien nunca fue autorizado no puede darse rol de docente enviando datos propios', async () => {

@@ -65,11 +65,9 @@ const Store = (() => {
     };
   }
 
-  async function registerStudent({ email, password, nombre, apellido }) {
-    const result = await api('/auth/registro', 'POST', {
-      email: email.trim().toLowerCase(), password,
-      nombres: nombre.trim(), apellidos: apellido.trim()
-    });
+  async function registerStudent({ email, password }) {
+    // El nombre lo saca el servidor del correo (apellido.nombre@...).
+    const result = await api('/auth/registro', 'POST', { email: email.trim().toLowerCase(), password });
     return result;
   }
 
@@ -115,8 +113,8 @@ const Store = (() => {
     return result.ok ? result.courses : [];
   }
 
-  async function browseCourses() {
-    const result = await api('/cursos');
+  async function browseCourses(query) {
+    const result = await api('/cursos' + (typeof query === 'string' && query && !query.includes('@') ? `?q=${encodeURIComponent(query)}` : ''));
     return result.ok ? result.courses : [];
   }
 
@@ -126,8 +124,8 @@ const Store = (() => {
     return { ok: true, course: mapCourse({ ...result.course, needsPassword: result.course.needsPassword || result.course.enrollmentMode === 'CLAVE' }) };
   }
 
-  async function joinCourse(code, password) {
-    const result = await api('/cursos/unirse', 'POST', { codigo: code.trim().toUpperCase(), clave: password || '' });
+  async function joinCourse(courseId, password) {
+    const result = await api('/cursos/unirse', 'POST', { cursoId: courseId, clave: password || '' });
     if (!result.ok) return result;
     return {
       ...result,
